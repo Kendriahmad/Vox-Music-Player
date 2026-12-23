@@ -1,0 +1,75 @@
+.viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.viewportOverflowing {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 4%,
+    #000 94%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 4%,
+    #000 94%,
+    transparent 100%
+  );
+}
+
+.measureSpan {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  top: 0;
+  left: 0;
+}
+
+.staticText {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.track {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trackAnimating {
+    animation: marqueeLoop var(--marquee-dur, 14s) linear infinite;
+  }
+
+  .viewport:hover .trackAnimating {
+    animation-play-state: paused;
+  }
+}
+
+.segment {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.gap {
+  display: inline-block;
+  padding-inline: 28px;
+  opacity: 0.35;
+}
+
+@keyframes marqueeLoop {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}

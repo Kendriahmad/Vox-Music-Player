@@ -1,0 +1,281 @@
+.panel {
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: popoverEnter 200ms var(--ease-fluid) both;
+  }
+}
+
+.light {
+  background-color: #ffffff;
+  border: 1px solid rgba(18, 18, 18, 0.12);
+  color: #121212;
+  box-shadow: 0 12px 32px rgba(18, 18, 18, 0.08);
+  --p-subtle: #edebe4;
+  --p-muted: #7a776f;
+  --p-border: rgba(18, 18, 18, 0.09);
+  --p-active-bg: #121212;
+  --p-active-ink: #ffffff;
+  --p-accent: #d94326;
+}
+
+.dark {
+  background-color: #191918;
+  border: 1px solid rgba(244, 241, 234, 0.12);
+  color: #f4f1ea;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  --p-subtle: #242422;
+  --p-muted: #8c8980;
+  --p-border: rgba(244, 241, 234, 0.09);
+  --p-active-bg: #f4f1ea;
+  --p-active-ink: #121212;
+  --p-accent: #e05336;
+}
+
+.cobalt {
+  background-color: #112038;
+  border: 1px solid rgba(158, 198, 245, 0.18);
+  color: #edf5ff;
+  box-shadow: 0 16px 38px rgba(3, 10, 24, 0.54);
+  --p-subtle: #192f52;
+  --p-muted: #84a8d2;
+  --p-border: rgba(158, 198, 245, 0.14);
+  --p-active-bg: #3898ff;
+  --p-active-ink: #061326;
+  --p-accent: #3898ff;
+}
+
+.brutalist {
+  background-color: #f8f1df;
+  border: 2px solid #000000;
+  border-radius: 0;
+  color: #000000;
+  box-shadow: 5px 5px 0 #000000;
+  --p-subtle: #72dcff;
+  --p-muted: #3d3926;
+  --p-border: #000000;
+  --p-active-bg: #000000;
+  --p-active-ink: #e8df38;
+  --p-accent: #e62314;
+}
+
+.themed {
+  background-color: var(--bg-card);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+  --p-subtle: var(--bg-subtle);
+  --p-muted: var(--ink-secondary);
+  --p-border: var(--hairline);
+  --p-active-bg: var(--btn-play-bg);
+  --p-active-ink: var(--btn-play-ink);
+  --p-accent: var(--accent);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.titleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.headerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.resetBtn {
+  height: 24px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--p-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.resetBtn:hover {
+  color: inherit;
+  background-color: var(--p-subtle);
+}
+
+.closeBtn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--p-muted);
+}
+
+.closeBtn:hover {
+  color: inherit;
+  background-color: var(--p-subtle);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+}
+
+.presetRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.pillBtn {
+  height: 26px;
+  padding-inline: 9px;
+  border-radius: 6px;
+  border: 1px solid var(--p-border);
+  font-size: 12px;
+  color: var(--p-muted);
+}
+
+.pillBtn:hover:not(.pillBtnActive) {
+  color: inherit;
+  background-color: var(--p-subtle);
+}
+
+.pillBtnActive {
+  background-color: var(--p-active-bg);
+  border-color: var(--p-active-bg);
+  color: var(--p-active-ink);
+  font-weight: 500;
+}
+
+.bandsGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bandRow {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 10px;
+}
+
+.bandMeta {
+  display: flex;
+  flex-direction: column;
+}
+
+.bandName {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.bandFreq {
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--p-muted);
+}
+
+.bandSlider {
+  display: flex;
+  align-items: center;
+}
+
+.bandVal {
+  font-size: 11px;
+  text-align: right;
+  color: var(--p-muted);
+}
+
+.divider {
+  height: 1px;
+  background-color: var(--p-border);
+}
+
+.bottomControls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.controlBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.timerLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.controlLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--p-muted);
+}
+
+.timerActiveText {
+  font-size: 11px;
+  color: var(--p-accent);
+  font-weight: 500;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background-color: var(--p-subtle);
+}
+
+.segBtn {
+  height: 26px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--p-muted);
+}
+
+.segBtn:hover:not(.segBtnActive) {
+  color: inherit;
+}
+
+.segBtnActive {
+  background-color: var(--p-active-bg);
+  color: var(--p-active-ink);
+  font-weight: 500;
+}
+
+@keyframes popoverEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

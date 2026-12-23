@@ -1,0 +1,151 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.trigger {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  opacity: 0.65;
+}
+
+.trigger:hover,
+.triggerOpen {
+  opacity: 1;
+  background-color: rgba(128, 128, 128, 0.14);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  min-width: 184px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: menuIn 140ms var(--ease-fluid) both;
+}
+
+.alignRight {
+  right: 0;
+  transform-origin: top right;
+}
+
+.alignLeft {
+  left: 0;
+  transform-origin: top left;
+}
+
+.light {
+  background-color: #ffffff;
+  border: 1px solid rgba(18, 18, 18, 0.12);
+  color: #121212;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+.dark {
+  background-color: #18181c;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f2f2f4;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.cobalt {
+  background-color: #112038;
+  border: 1px solid rgba(158, 198, 245, 0.2);
+  color: #edf5ff;
+  box-shadow: 0 12px 32px rgba(3, 10, 24, 0.56);
+}
+
+.brutalist {
+  background-color: #f8f1df;
+  border: 2px solid #000000;
+  border-radius: 0;
+  color: #000000;
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.themed {
+  background-color: var(--bg-card);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+}
+
+.menuHeading {
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  line-height: 14px;
+  opacity: 0.55;
+}
+
+.menuItems {
+  max-height: 168px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menuItem {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.light .menuItem:hover {
+  background-color: rgba(18, 18, 18, 0.05);
+}
+
+.dark .menuItem:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.itemName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checkIcon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.menuDivider {
+  height: 1px;
+  margin: 4px 0;
+  background-color: currentColor;
+  opacity: 0.1;
+}
+
+.createItem {
+  justify-content: flex-start;
+  font-weight: 500;
+}
+
+@keyframes menuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

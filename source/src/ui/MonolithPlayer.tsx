@@ -1,0 +1,1900 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpDown,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FileAudio,
+  FolderOpen,
+  Heart,
+  ImagePlus,
+  Keyboard,
+  ListEnd,
+  Maximize2,
+  Minimize2,
+  Moon,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Repeat,
+  Repeat1,
+  Search,
+  Settings,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  SlidersHorizontal,
+  Sun,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { AudioEngine } from '../audio/AudioEngine';
+import { playTabSwitchSfx } from '../audio/UiSfx';
+import type { CollectionFilter } from '../store/PlaylistStore';
+import { isDarkTheme, THEME_CYCLE, THEME_META_MAP } from '../styles/themes';
+import type {
+  ArtistInfoState,
+  AudioVisualizerStyle,
+  EqBandId,
+  EqPresetId,
+  IngestNotice,
+  IntroPreferences,
+  LyricsSearchCandidate,
+  LyricsState,
+  MediaVisualizerStyle,
+  PlayerState,
+  Playlist,
+  ThemeChangeOrigin,
+  ThemeMode,
+  Track,
+  TrackSortKey,
+  VisualPreferences,
+} from '../types/player';
+import { formatTime, formatTrackIndex } from '../utils/formatters';
+import { AddToPlaylistMenu } from './components/AddToPlaylistMenu';
+import { AudioControlsPopover } from './components/AudioControlsPopover';
+import { AudioVisualizer } from './components/AudioVisualizers';
+import { LyricsStream } from './components/LyricsStream';
+import { MarqueeTitle } from './components/MarqueeTitle';
+import { MediaVisualizer } from './components/MediaVisualizer';
+import { RangeSlider } from './components/RangeSlider';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { WindowControls } from './components/WindowControls';
+import styles from './MonolithPlayer.module.css';
+
+type WorkspaceTab = 'tracks' | 'playlists' | 'queue' | 'lyrics';
+
+export interface MonolithPlayerProps {
+  readonly engine: AudioEngine;
+  readonly player: PlayerState;
+  readonly tracks: readonly Track[];
+  readonly visibleTracks: readonly Track[];
+  readonly playlists: readonly Playlist[];
+  readonly favoriteIds: readonly string[];
+  readonly queuedTracks: readonly Track[];
+  readonly upcomingTracks: readonly Track[];
+  readonly playbackContextName: string;
+  readonly currentTrack: Track | null;
+  readonly lyrics: LyricsState;
+  readonly artistInfo: ArtistInfoState;
+  readonly activeFilter: CollectionFilter;
+  readonly searchQuery: string;
+  readonly selectedCollection: string;
+  readonly onSelectCollection: (collectionId: string) => void;
+  readonly isIngesting: boolean;
+  readonly isSyncingOffline: boolean;
+  readonly offlineSavedPlaylistCount: number;
+  readonly offlineSavedLocalCount: number;
+  readonly notice: IngestNotice | null;
+  readonly theme: ThemeMode;
+  readonly visuals: VisualPreferences;
+  readonly introPrefs: IntroPreferences;
+  readonly introActive: boolean;
+  readonly onChangeTheme: (next: ThemeMode, origin?: ThemeChangeOrigin) => void;
+  readonly onChangeAudioVisualizer: (style: AudioVisualizerStyle) => void;
+  readonly onChangeMediaVisualizer: (style: MediaVisualizerStyle) => void;
+  readonly onChangeIntroPrefs: (patch: Partial<IntroPreferences>) => void;
+  readonly onReplayIntro: () => void;
+  readonly onSyncOffline: () => void;
+  readonly onDismissNotice: () => void;
+  readonly onPreviewNotice: (message: string) => void;
+  readonly onSelectTrack: (trackId: string, contextId?: string) => void;
+  readonly onSelectUpcomingTrack: (trackId: string) => void;
+  readonly onTogglePlay: () => void;
+  readonly onNext: () => void;
+  readonly onPrev: () => void;
+  readonly onSeek: (timeSec: number) => void;
+  readonly onSeekBy: (deltaSec: number) => void;
+  readonly onSearchLyrics: (query: string) => Promise<readonly LyricsSearchCandidate[]>;
+  readonly onApplyLyricsCandidate: (candidate: LyricsSearchCandidate) => void;
+  readonly onVolumeChange: (vol: number) => void;
+  readonly onToggleMute: () => void;
+  readonly onToggleShuffle: () => void;
+  readonly onReshuffleUpcoming: () => void;
+  readonly onCycleRepeat: () => void;
+  readonly onSetEqBand: (band: EqBandId, db: number) => void;
+  readonly onApplyEqPreset: (preset: Exclude<EqPresetId, 'custom'>) => void;
+  readonly onSetPlaybackRate: (rate: number) => void;
+  readonly onSetSleepTimer: (minutes: number | null) => void;
+  readonly onToggleFavorite: (trackId: string) => void;
+  readonly onDeleteTrack: (trackId: string) => void;
+  readonly onCreatePlaylist: (name?: string) => Playlist;
+  readonly onRenamePlaylist: (playlistId: string, nextName: string) => void;
+  readonly onChangePlaylistCover: (playlistId: string, file: File) => void;
+  readonly onResetPlaylistCover: (playlistId: string) => void;
+  readonly onAddTrackToPlaylist: (playlistId: string, trackId: string) => void;
+  readonly onRemoveTrackFromPlaylist: (playlistId: string, trackId: string) => void;
+  readonly onDeletePlaylist: (playlistId: string) => void;
+  readonly onGetPlaylistTracks: (playlistId: string) => readonly Track[];
+  readonly onEnqueueNext: (trackId: string) => void;
+  readonly onPlayQueuedTrack: (index: number) => void;
+  readonly onRemoveFromQueue: (index: number) => void;
+  readonly onMoveQueueItem: (fromIndex: number, toIndex: number) => void;
+  readonly onClearQueue: () => void;
+  readonly onFilterChange: (filter: CollectionFilter) => void;
+  readonly onSearchChange: (query: string) => void;
+  readonly onOpenFiles: (targetCollectionId?: string) => void;
+  readonly onOpenFolder: (targetCollectionId?: string) => void;
+}
+
+const SORT_LABELS: Record<TrackSortKey, string> = {
+  default: 'Order',
+  title: 'Title',
+  artist: 'Artist',
+  duration: 'Time',
+};
+
+const SORT_ORDER: readonly TrackSortKey[] = ['default', 'title', 'artist', 'duration'];
+
+export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
+  engine,
+  player,
+  tracks,
+  visibleTracks,
+  playlists,
+  favoriteIds,
+  queuedTracks,
+  upcomingTracks,
+  playbackContextName,
+  currentTrack,
+  lyrics,
+  artistInfo,
+  activeFilter,
+  searchQuery,
+  selectedCollection,
+  onSelectCollection,
+  isIngesting,
+  isSyncingOffline,
+  offlineSavedPlaylistCount,
+  offlineSavedLocalCount,
+  notice,
+  theme,
+  visuals,
+  introPrefs,
+  introActive,
+  onChangeTheme,
+  onChangeAudioVisualizer,
+  onChangeMediaVisualizer,
+  onChangeIntroPrefs,
+  onReplayIntro,
+  onSyncOffline,
+  onDismissNotice,
+  onPreviewNotice,
+  onSelectTrack,
+  onSelectUpcomingTrack,
+  onTogglePlay,
+  onNext,
+  onPrev,
+  onSeek,
+  onSeekBy,
+  onSearchLyrics,
+  onApplyLyricsCandidate,
+  onVolumeChange,
+  onToggleMute,
+  onToggleShuffle,
+  onReshuffleUpcoming,
+  onCycleRepeat,
+  onSetEqBand,
+  onApplyEqPreset,
+  onSetPlaybackRate,
+  onSetSleepTimer,
+  onToggleFavorite,
+  onDeleteTrack,
+  onCreatePlaylist,
+  onRenamePlaylist,
+  onChangePlaylistCover,
+  onResetPlaylistCover,
+  onAddTrackToPlaylist,
+  onRemoveTrackFromPlaylist,
+  onDeletePlaylist,
+  onGetPlaylistTracks,
+  onEnqueueNext,
+  onPlayQueuedTrack,
+  onRemoveFromQueue,
+  onMoveQueueItem,
+  onClearQueue,
+  onFilterChange,
+  onSearchChange,
+  onOpenFiles,
+  onOpenFolder,
+}) => {
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('tracks');
+  const [tabDirection, setTabDirection] = useState<'forward' | 'backward'>('forward');
+  const [sortBy, setSortBy] = useState<TrackSortKey>('default');
+
+  const switchTab = (next: WorkspaceTab): void => {
+    if (next === activeTab) return;
+    const order: readonly WorkspaceTab[] = ['tracks', 'playlists', 'queue', 'lyrics'];
+    setTabDirection(order.indexOf(next) >= order.indexOf(activeTab) ? 'forward' : 'backward');
+    playTabSwitchSfx();
+    setActiveTab(next);
+  };
+  const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [isRenamingPlaylist, setIsRenamingPlaylist] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [eqOpen, setEqOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [artistExpanded, setArtistExpanded] = useState(false);
+  const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [hoverRatio, setHoverRatio] = useState<number | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const eqAnchorRef = useRef<HTMLDivElement>(null);
+  const playlistCoverInputRef = useRef<HTMLInputElement>(null);
+  const pendingCoverPlaylistIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setArtistExpanded(false);
+  }, [currentTrack?.artist]);
+
+  useEffect(() => {
+    if (!confirmDeleteTrackId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteTrackId(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteTrackId]);
+
+  const openPlaylistCoverPicker = (playlistId: string): void => {
+    pendingCoverPlaylistIdRef.current = playlistId;
+    playlistCoverInputRef.current?.click();
+  };
+
+  const handlePlaylistCoverFileChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const file = e.currentTarget.files?.[0];
+    const targetId = pendingCoverPlaylistIdRef.current;
+    e.currentTarget.value = '';
+    if (file && targetId) {
+      onChangePlaylistCover(targetId, file);
+    }
+  };
+
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const isCurrentLiked = currentTrack ? favoriteSet.has(currentTrack.id) : false;
+
+  const progressRatio =
+    player.duration > 0 ? Math.max(0, Math.min(1, player.currentTime / player.duration)) : 0;
+
+  const activePlaylist = useMemo(
+    () => playlists.find((p) => p.id === selectedCollection) ?? null,
+    [playlists, selectedCollection]
+  );
+
+  // Close EQ popover on click outside
+  useEffect(() => {
+    if (!eqOpen) return;
+    const onPointerDown = (e: MouseEvent): void => {
+      if (eqAnchorRef.current && !eqAnchorRef.current.contains(e.target as Node)) {
+        setEqOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [eqOpen]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    if (introActive) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key === 'Escape') {
+        if (settingsOpen) {
+          setSettingsOpen(false);
+          return;
+        }
+        if (eqOpen) {
+          setEqOpen(false);
+          return;
+        }
+        if (focusMode) {
+          toggleFocusMode(false);
+          return;
+        }
+        if (isRenamingPlaylist) {
+          setIsRenamingPlaylist(false);
+          return;
+        }
+        if (isCreatingPlaylist) {
+          setIsCreatingPlaylist(false);
+          return;
+        }
+        return;
+      }
+
+      if (isEditable || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+
+      if (e.code === 'Space' && target?.tagName !== 'BUTTON') {
+        e.preventDefault();
+        onTogglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (e.shiftKey) onPrev();
+        else onSeekBy(-5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (e.shiftKey) onNext();
+        else onSeekBy(5);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        onVolumeChange(Math.min(1, Number((player.volume + 0.05).toFixed(2))));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        onVolumeChange(Math.max(0, Number((player.volume - 0.05).toFixed(2))));
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        onToggleMute();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFocusMode(!focusMode);
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        setEqOpen((o) => !o);
+      } else if (e.key === ',') {
+        e.preventDefault();
+        setSettingsOpen((o) => !o);
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        setFocusMode(false);
+        switchTab('lyrics');
+      } else if (e.key === '/') {
+        e.preventDefault();
+        setFocusMode(false);
+        switchTab('tracks');
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((o) => !o);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const toggleFocusMode = (next: boolean): void => {
+    const apply = (): void => {
+      setFocusMode(next);
+      if (next) setEqOpen(false);
+    };
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => void;
+    };
+    if (typeof doc.startViewTransition === 'function') {
+      doc.startViewTransition(apply);
+    } else {
+      apply();
+    }
+  };
+
+  const displayedTracks = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const base =
+      selectedCollection === 'all'
+        ? visibleTracks
+        : onGetPlaylistTracks(selectedCollection);
+
+    const filtered = !query
+      ? [...base]
+      : base.filter(
+          (t) =>
+            t.title.toLowerCase().includes(query) ||
+            t.artist.toLowerCase().includes(query) ||
+            t.album.toLowerCase().includes(query)
+        );
+
+    if (sortBy === 'title') {
+      filtered.sort((a, b) => a.title.localeCompare(b.title));
+    } else if (sortBy === 'artist') {
+      filtered.sort((a, b) => a.artist.localeCompare(b.artist));
+    } else if (sortBy === 'duration') {
+      filtered.sort((a, b) => a.duration - b.duration);
+    }
+    return filtered;
+  }, [selectedCollection, visibleTracks, onGetPlaylistTracks, searchQuery, sortBy]);
+
+  const totalDisplayedMin = useMemo(
+    () => Math.round(displayedTracks.reduce((sum, t) => sum + t.duration, 0) / 60),
+    [displayedTracks]
+  );
+
+  const handleWaveformPointer = (e: React.MouseEvent<HTMLDivElement>): number => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+  };
+
+  const handleWaveformClick = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (player.duration <= 0) return;
+    onSeek(handleWaveformPointer(e) * player.duration);
+  };
+
+  const handleCreatePlaylistSubmit = (e: React.FormEvent): void => {
+    e.preventDefault();
+    const created = onCreatePlaylist(newPlaylistName);
+    setNewPlaylistName('');
+    setIsCreatingPlaylist(false);
+    onSelectCollection(created.id);
+    switchTab('tracks');
+  };
+
+  const handleRenameSubmit = (e: React.FormEvent): void => {
+    e.preventDefault();
+    if (activePlaylist && renameDraft.trim()) {
+      onRenamePlaylist(activePlaylist.id, renameDraft);
+    }
+    setIsRenamingPlaylist(false);
+  };
+
+  const cycleSort = (): void => {
+    const idx = SORT_ORDER.indexOf(sortBy);
+    setSortBy(SORT_ORDER[(idx + 1) % SORT_ORDER.length] ?? 'default');
+  };
+
+  const isAudioCustomized =
+    player.eq.subBass !== 0 ||
+    player.eq.bass !== 0 ||
+    player.eq.mid !== 0 ||
+    player.eq.presence !== 0 ||
+    player.eq.treble !== 0 ||
+    player.playbackRate !== 1 ||
+    player.sleepTimerEndsAt !== null;
+
+  const filterChips: readonly { id: CollectionFilter; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'local', label: 'Local' },
+    { id: 'demo', label: 'Demo' },
+  ];
+
+  const khz = Number((player.sampleRateHz / 1000).toFixed(1));
+  const isDark = isDarkTheme(theme);
+  const themeMeta = THEME_META_MAP[theme];
+  const themeClass =
+    theme === 'light'
+      ? styles.light
+      : theme === 'dark'
+        ? styles.dark
+        : theme === 'cobalt'
+          ? styles.cobalt
+          : theme === 'brutalist'
+            ? styles.brutalist
+            : '';
+  const nextTheme =
+    THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length] ?? 'light';
+
+  const waveformColors = {
+    played: themeMeta.ink,
+    preview: `rgba(${themeMeta.accentRgb}, 0.52)`,
+    unplayed: `rgba(${themeMeta.inkRgb}, ${isDark ? 0.18 : 0.16})`,
+    accent: themeMeta.accent,
+  };
+
+  const renderAudioScrubber = (): React.ReactNode => {
+    const hoverTimeSec =
+      hoverRatio !== null && player.duration > 0 ? hoverRatio * player.duration : null;
+
+    return (
+      <div className={styles.waveformSection}>
+        <div
+          className={styles.waveformWrap}
+          onClick={handleWaveformClick}
+          onMouseMove={(e) => setHoverRatio(handleWaveformPointer(e))}
+          onMouseLeave={() => setHoverRatio(null)}
+          title="Click anywhere along the visualizer to seek"
+        >
+          {hoverTimeSec !== null && hoverRatio !== null && (
+            <span
+              className={`${styles.hoverTimePill} tabular`}
+              style={{ left: `${Math.max(8, Math.min(92, hoverRatio * 100))}%` }}
+              aria-hidden="true"
+            >
+              {formatTime(hoverTimeSec)}
+            </span>
+          )}
+          <AudioVisualizer
+            engine={engine}
+            style={visuals.audioVisualizer}
+            peaks={currentTrack?.waveformPeaks ?? []}
+            progressRatio={progressRatio}
+            hoverRatio={hoverRatio}
+            playedColor={waveformColors.played}
+            previewColor={waveformColors.preview}
+            unplayedColor={waveformColors.unplayed}
+            accentColor={waveformColors.accent}
+            className={styles.waveformCanvas}
+          />
+          <input
+            type="range"
+            className={styles.waveformRangeOverlay}
+            aria-label="Seek track position"
+            aria-valuetext={`${formatTime(player.currentTime)} of ${formatTime(player.duration)}`}
+            min={0}
+            max={player.duration || 1}
+            step={0.25}
+            value={Math.min(player.duration || 1, player.currentTime)}
+            onChange={(e) => {
+              const next = Number.parseFloat(e.currentTarget.value);
+              if (Number.isFinite(next)) onSeek(next);
+            }}
+          />
+        </div>
+
+        <div className={`${styles.timeRow} tabular`}>
+          <span>{formatTime(player.currentTime)}</span>
+          {player.playbackRate !== 1 && (
+            <span className={styles.rateBadge}>{player.playbackRate}×</span>
+          )}
+          <span>{formatTime(player.duration)}</span>
+        </div>
+      </div>
+    );
+  };
+
+  const isCustomPlaylistView = Boolean(activePlaylist && !activePlaylist.isSystem);
+
+  return (
+    <div className={`${styles.shell} ${themeClass}`}>
+      {/* Single Integrated Frameless Top Bar */}
+      <header className={styles.topBar} data-tauri-drag-region="true">
+        <div className={styles.brandCluster} data-tauri-drag-region="true">
+          <span className={styles.wordmark}>VOX</span>
+          <button
+            type="button"
+            className={`${styles.betaBadge} tabular`}
+            onClick={() =>
+              onPreviewNotice(
+                'VOX v0.2.0-beta · Standalone HTML build — still in beta, issues may occur'
+              )
+            }
+            title="VOX is currently in beta"
+            aria-label="Beta release notice"
+          >
+            BETA
+          </button>
+          <span
+            className={`${styles.liveDot} ${player.isPlaying ? styles.liveDotOn : ''}`}
+            aria-hidden="true"
+          />
+          <span className={styles.topDivider} aria-hidden="true" />
+          <span className={`${styles.sysSpec} tabular`}>
+            {khz} kHz · {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
+          </span>
+        </div>
+
+        <div className={styles.noticeCluster} data-tauri-drag-region="true">
+          {isIngesting && <span className={styles.noticePill}>Reading audio files…</span>}
+          {!isIngesting && notice && (
+            <div key={notice.id} className={styles.noticePill} role="status">
+              <span>{notice.message}</span>
+              <button
+                type="button"
+                className={styles.noticeClose}
+                onClick={onDismissNotice}
+                aria-label="Dismiss notice"
+              >
+                <X size={12} strokeWidth={1.5} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.importBtn}
+            onClick={() => onOpenFiles(selectedCollection)}
+            title={
+              isCustomPlaylistView && activePlaylist
+                ? `Import audio files into "${activePlaylist.name}"`
+                : 'Import audio files'
+            }
+          >
+            <FileAudio size={15} strokeWidth={1.5} />
+            <span>Files</span>
+          </button>
+          <button
+            type="button"
+            className={styles.importBtn}
+            onClick={() => onOpenFolder(selectedCollection)}
+            title={
+              isCustomPlaylistView && activePlaylist
+                ? `Import audio folder into "${activePlaylist.name}"`
+                : 'Import music folder'
+            }
+          >
+            <FolderOpen size={15} strokeWidth={1.5} />
+            <span>Folder</span>
+          </button>
+          <span className={styles.topDivider} aria-hidden="true" />
+          <button
+            type="button"
+            data-settings-trigger="true"
+            className={`${styles.headerIconBtn} ${settingsOpen ? styles.headerIconActive : ''}`}
+            onClick={() => setSettingsOpen((o) => !o)}
+            aria-expanded={settingsOpen}
+            aria-label="Settings"
+            title="Visualizers & appearance settings (,)"
+          >
+            <Settings size={15} strokeWidth={1.5} />
+          </button>
+          <button
+            type="button"
+            className={styles.headerIconBtn}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              onChangeTheme(nextTheme, {
+                x: e.clientX > 0 ? e.clientX : rect.left + rect.width / 2,
+                y: e.clientY > 0 ? e.clientY : rect.top + rect.height / 2,
+              });
+            }}
+            aria-label={`Switch palette to ${nextTheme}`}
+            title={`Palette: ${theme} (click for ${nextTheme})`}
+          >
+            {isDark ? <Sun size={15} strokeWidth={1.5} /> : <Moon size={15} strokeWidth={1.5} />}
+          </button>
+          <button
+            type="button"
+            className={styles.headerIconBtn}
+            onClick={() => setShortcutsOpen(true)}
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (?)"
+          >
+            <Keyboard size={15} strokeWidth={1.5} />
+          </button>
+          <span className={styles.topDivider} aria-hidden="true" />
+          <WindowControls onPreviewNotice={onPreviewNotice} tone={theme} />
+        </div>
+      </header>
+
+      {/* Main Content: Focus Listening Mode OR Standard Asymmetric Monolith Split */}
+      {focusMode ? (
+        <div className={styles.focusWorkspace}>
+          <button
+            type="button"
+            className={styles.focusExitBtn}
+            onClick={() => toggleFocusMode(false)}
+            aria-label="Exit Focus listening view"
+            title="Exit Focus view (Esc or F)"
+          >
+            <Minimize2 size={14} strokeWidth={1.5} />
+            <span>Back to index</span>
+          </button>
+
+          <div className={styles.focusGrid}>
+            <div className={styles.focusLeft}>
+              <MediaVisualizer
+                engine={engine}
+                style={visuals.mediaVisualizer}
+                track={currentTrack}
+                isPlaying={player.isPlaying}
+                progressRatio={progressRatio}
+                theme={theme}
+                size="focus"
+              />
+
+              <div className={styles.focusControlsCard}>
+                {renderAudioScrubber()}
+
+                <div className={styles.transportRow}>
+                  <button
+                    type="button"
+                    className={`${styles.iconBtn} ${player.shuffle ? styles.accentActive : ''}`}
+                    onClick={onToggleShuffle}
+                    aria-label="Toggle shuffle"
+                    aria-pressed={player.shuffle}
+                  >
+                    <Shuffle size={15} strokeWidth={1.5} />
+                  </button>
+
+                  <div className={styles.mainTransport}>
+                    <button
+                      type="button"
+                      className={styles.stepBtn}
+                      onClick={onPrev}
+                      aria-label="Previous track"
+                    >
+                      <SkipBack size={18} strokeWidth={1.5} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.playBtn}
+                      onClick={onTogglePlay}
+                      aria-label={player.isPlaying ? 'Pause' : 'Play'}
+                    >
+                      {player.isPlaying ? (
+                        <Pause size={18} strokeWidth={1.5} />
+                      ) : (
+                        <Play size={18} strokeWidth={1.5} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.stepBtn}
+                      onClick={onNext}
+                      aria-label="Next track"
+                    >
+                      <SkipForward size={18} strokeWidth={1.5} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`${styles.iconBtn} ${
+                      player.repeat !== 'off' ? styles.accentActive : ''
+                    }`}
+                    onClick={onCycleRepeat}
+                    aria-label={`Repeat mode: ${player.repeat}`}
+                  >
+                    {player.repeat === 'one' ? (
+                      <Repeat1 size={15} strokeWidth={1.5} />
+                    ) : (
+                      <Repeat size={15} strokeWidth={1.5} />
+                    )}
+                  </button>
+                </div>
+
+                <div className={styles.volumeRow}>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={onToggleMute}
+                    aria-label={player.isMuted ? 'Unmute' : 'Mute'}
+                  >
+                    {player.isMuted || player.volume === 0 ? (
+                      <VolumeX size={15} strokeWidth={1.5} />
+                    ) : (
+                      <Volume2 size={15} strokeWidth={1.5} />
+                    )}
+                  </button>
+                  <div className={styles.volumeSliderWrap}>
+                    <RangeSlider
+                      ariaLabel="Volume"
+                      ariaValueText={`${Math.round((player.isMuted ? 0 : player.volume) * 100)}%`}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={player.isMuted ? 0 : player.volume}
+                      onChange={onVolumeChange}
+                    />
+                  </div>
+                  <span className={`${styles.volumePct} tabular`}>
+                    {Math.round((player.isMuted ? 0 : player.volume) * 100)}%
+                  </span>
+                </div>
+              </div>
+
+              {/* Artist Bio Card under Focus Media Player */}
+              {currentTrack && (
+                <section className={styles.focusArtistCard} aria-label="About the artist">
+                  <div className={styles.focusArtistHead}>
+                    {artistInfo.info?.thumbnailUrl && (
+                      <img
+                        src={artistInfo.info.thumbnailUrl}
+                        alt={artistInfo.info.name}
+                        className={styles.focusArtistAvatar}
+                        draggable={false}
+                      />
+                    )}
+                    <div className={styles.focusArtistHeading}>
+                      <span className={styles.focusArtistKicker}>
+                        {artistInfo.info?.subtitle || 'About the artist'}
+                      </span>
+                      <h2 className={styles.focusArtistName}>
+                        {artistInfo.info?.name || currentTrack.artist}
+                      </h2>
+                    </div>
+                    {artistInfo.info?.cachedOffline && (
+                      <span className={`${styles.focusArtistBadge} tabular`}>Offline</span>
+                    )}
+                  </div>
+
+                  {artistInfo.status === 'loading' ? (
+                    <div className={styles.focusArtistSkeleton} aria-hidden="true">
+                      <span />
+                      <span />
+                    </div>
+                  ) : artistInfo.info?.summary ? (
+                    <div className={styles.focusArtistBody}>
+                      <p
+                        className={`${styles.focusArtistSummary} ${
+                          artistExpanded ? styles.focusArtistSummaryExpanded : ''
+                        }`}
+                      >
+                        {artistInfo.info.summary}
+                      </p>
+                      {artistInfo.info.summary.length > 135 && (
+                        <button
+                          type="button"
+                          className={styles.focusArtistToggle}
+                          onClick={() => setArtistExpanded((v) => !v)}
+                        >
+                          {artistExpanded ? 'Show less' : 'Read more'}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className={styles.focusArtistEmpty}>
+                      {artistInfo.status === 'offline'
+                        ? 'Connect online once to cache artist info for offline viewing.'
+                        : `${currentTrack.artist} · ${currentTrack.album}`}
+                    </p>
+                  )}
+                </section>
+              )}
+            </div>
+
+            <div className={styles.focusRight}>
+              <div className={styles.focusHead}>
+                <div className={styles.focusHeadTitles}>
+                  <MarqueeTitle
+                    text={currentTrack?.title ?? 'No track loaded'}
+                    className={styles.focusTitle}
+                  />
+                  <p className={styles.focusSub}>
+                    {currentTrack
+                      ? `${currentTrack.artist} — ${currentTrack.album}`
+                      : 'Drop audio files to begin'}
+                  </p>
+                </div>
+
+                {currentTrack && (
+                  <div className={styles.metaActions}>
+                    <button
+                      type="button"
+                      className={`${styles.iconBtn} ${isCurrentLiked ? styles.likedBtn : ''}`}
+                      onClick={() => onToggleFavorite(currentTrack.id)}
+                      aria-label={isCurrentLiked ? 'Remove from favorites' : 'Save to favorites'}
+                    >
+                      <Heart
+                        size={17}
+                        strokeWidth={1.5}
+                        fill={isCurrentLiked ? 'currentColor' : 'none'}
+                      />
+                    </button>
+                    <AddToPlaylistMenu
+                      trackId={currentTrack.id}
+                      trackTitle={currentTrack.title}
+                      playlists={playlists}
+                      onAddTrack={onAddTrackToPlaylist}
+                      onCreatePlaylist={onCreatePlaylist}
+                      tone={theme}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className={styles.focusLyricsArea}>
+                <LyricsStream
+                  lyrics={lyrics}
+                  track={currentTrack}
+                  currentTime={player.currentTime}
+                  isPlaying={player.isPlaying}
+                  onSeekToLine={onSeek}
+                  onSearchLyrics={onSearchLyrics}
+                  onApplyLyricsCandidate={onApplyLyricsCandidate}
+                  mode="editorial"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.workspace}>
+          {/* Left Physical Playback Deck */}
+          <aside className={styles.deckColumn} aria-label="Now playing deck">
+            <div className={styles.deckCard}>
+              <MediaVisualizer
+                engine={engine}
+                style={visuals.mediaVisualizer}
+                track={currentTrack}
+                isPlaying={player.isPlaying}
+                progressRatio={progressRatio}
+                theme={theme}
+                size="deck"
+              />
+
+              <div className={styles.trackMetaBlock}>
+                <div className={styles.trackTitleRow}>
+                  <div className={styles.trackHeading}>
+                    <h1 className={styles.trackTitle}>
+                      {currentTrack?.title ?? 'No track loaded'}
+                    </h1>
+                    <p className={styles.trackSub}>
+                      {currentTrack
+                        ? `${currentTrack.artist} — ${currentTrack.album}`
+                        : 'Drop FLAC, WAV, or MP3 files anywhere'}
+                    </p>
+                  </div>
+
+                  {currentTrack && (
+                    <div className={styles.metaActions}>
+                      <button
+                        type="button"
+                        className={`${styles.iconBtn} ${isCurrentLiked ? styles.likedBtn : ''}`}
+                        onClick={() => onToggleFavorite(currentTrack.id)}
+                        aria-label={isCurrentLiked ? 'Remove from favorites' : 'Save to favorites'}
+                        aria-pressed={isCurrentLiked}
+                      >
+                        <Heart
+                          size={16}
+                          strokeWidth={1.5}
+                          fill={isCurrentLiked ? 'currentColor' : 'none'}
+                        />
+                      </button>
+                      <AddToPlaylistMenu
+                        trackId={currentTrack.id}
+                        trackTitle={currentTrack.title}
+                        playlists={playlists}
+                        onAddTrack={onAddTrackToPlaylist}
+                        onCreatePlaylist={onCreatePlaylist}
+                        tone={theme}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {currentTrack && (
+                  <span className={`${styles.specTag} tabular`}>{currentTrack.specLabel}</span>
+                )}
+              </div>
+
+              {renderAudioScrubber()}
+
+              {/* Tactile Transport Controls */}
+              <div className={styles.transportRow}>
+                <button
+                  type="button"
+                  className={`${styles.iconBtn} ${player.shuffle ? styles.accentActive : ''}`}
+                  onClick={onToggleShuffle}
+                  aria-label="Toggle shuffle"
+                  aria-pressed={player.shuffle}
+                >
+                  <Shuffle size={15} strokeWidth={1.5} />
+                </button>
+
+                <div className={styles.mainTransport}>
+                  <button
+                    type="button"
+                    className={styles.stepBtn}
+                    onClick={onPrev}
+                    aria-label="Previous track"
+                  >
+                    <SkipBack size={18} strokeWidth={1.5} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.playBtn}
+                    onClick={onTogglePlay}
+                    aria-label={player.isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {player.isPlaying ? (
+                      <Pause size={18} strokeWidth={1.5} />
+                    ) : (
+                      <Play size={18} strokeWidth={1.5} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.stepBtn}
+                    onClick={onNext}
+                    aria-label="Next track"
+                  >
+                    <SkipForward size={18} strokeWidth={1.5} />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className={`${styles.iconBtn} ${
+                    player.repeat !== 'off' ? styles.accentActive : ''
+                  }`}
+                  onClick={onCycleRepeat}
+                  aria-label={`Repeat mode: ${player.repeat}`}
+                >
+                  {player.repeat === 'one' ? (
+                    <Repeat1 size={15} strokeWidth={1.5} />
+                  ) : (
+                    <Repeat size={15} strokeWidth={1.5} />
+                  )}
+                </button>
+              </div>
+
+              {/* Volume Strip */}
+              <div className={styles.volumeRow}>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  onClick={onToggleMute}
+                  aria-label={player.isMuted ? 'Unmute' : 'Mute'}
+                >
+                  {player.isMuted || player.volume === 0 ? (
+                    <VolumeX size={15} strokeWidth={1.5} />
+                  ) : (
+                    <Volume2 size={15} strokeWidth={1.5} />
+                  )}
+                </button>
+                <div className={styles.volumeSliderWrap}>
+                  <RangeSlider
+                    ariaLabel="Volume"
+                    ariaValueText={`${Math.round((player.isMuted ? 0 : player.volume) * 100)}%`}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={player.isMuted ? 0 : player.volume}
+                    onChange={onVolumeChange}
+                  />
+                </div>
+                <span className={`${styles.volumePct} tabular`}>
+                  {Math.round((player.isMuted ? 0 : player.volume) * 100)}%
+                </span>
+              </div>
+
+              {/* Deck Utility Row: Tone/EQ Popover + Focus Listening Mode */}
+              <div ref={eqAnchorRef} className={styles.deckUtilityRow}>
+                <button
+                  type="button"
+                  className={`${styles.utilBtn} ${eqOpen ? styles.utilBtnOpen : ''}`}
+                  onClick={() => setEqOpen((o) => !o)}
+                  aria-expanded={eqOpen}
+                  title="Tone, EQ, speed & sleep timer (E)"
+                >
+                  <SlidersHorizontal size={14} strokeWidth={1.5} />
+                  <span>Tone & EQ</span>
+                  {isAudioCustomized && <span className={styles.utilDot} aria-hidden="true" />}
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.utilBtn}
+                  onClick={() => toggleFocusMode(true)}
+                  title="Open full Focus listening room (F)"
+                >
+                  <Maximize2 size={14} strokeWidth={1.5} />
+                  <span>Focus view</span>
+                </button>
+
+                {eqOpen && (
+                  <div className={styles.eqPopoverSlot}>
+                    <AudioControlsPopover
+                      eq={player.eq}
+                      playbackRate={player.playbackRate}
+                      sleepTimerEndsAt={player.sleepTimerEndsAt}
+                      theme={theme}
+                      onSetEqBand={onSetEqBand}
+                      onApplyEqPreset={onApplyEqPreset}
+                      onSetPlaybackRate={onSetPlaybackRate}
+                      onSetSleepTimer={onSetSleepTimer}
+                      onClose={() => setEqOpen(false)}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </aside>
+
+          {/* Right Index / Playlists / Queue / Lyrics Column */}
+          <section className={styles.indexColumn} aria-label="Library and lyrics">
+            <div className={styles.indexHeader}>
+              <nav className={styles.modeTabs} aria-label="Views">
+                {(
+                  [
+                    { id: 'tracks', label: 'Index' },
+                    { id: 'playlists', label: 'Playlists' },
+                    {
+                      id: 'queue',
+                      label:
+                        queuedTracks.length > 0 ? `Queue · ${queuedTracks.length}` : 'Queue',
+                    },
+                    { id: 'lyrics', label: 'Lyrics' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`${styles.modeTab} ${
+                      activeTab === tab.id ? styles.modeTabActive : ''
+                    }`}
+                    onClick={() => switchTab(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </nav>
+
+              {activeTab === 'tracks' && (
+                <div className={styles.indexTools}>
+                  <button
+                    type="button"
+                    className={styles.sortBtn}
+                    onClick={cycleSort}
+                    title="Cycle track sort order"
+                  >
+                    <ArrowUpDown size={13} strokeWidth={1.5} />
+                    <span>{SORT_LABELS[sortBy]}</span>
+                  </button>
+
+                  <div className={styles.searchWrap}>
+                    <Search size={14} strokeWidth={1.5} className={styles.searchIcon} />
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      placeholder="Search (/)"
+                      aria-label="Search tracks"
+                      value={searchQuery}
+                      onChange={(e) => onSearchChange(e.currentTarget.value)}
+                      className={styles.searchInput}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div
+              key={activeTab}
+              className={`${styles.paneStage} ${
+                tabDirection === 'forward' ? styles.paneEnterForward : styles.paneEnterBackward
+              }`}
+            >
+            {activeTab === 'tracks' && (
+              <div className={styles.tracksPane}>
+                {/* Collection Pills */}
+                <div className={styles.collectionBar}>
+                  <div className={styles.collectionStrip}>
+                    <button
+                      type="button"
+                      className={`${styles.collectionChip} ${
+                        selectedCollection === 'all' ? styles.collectionChipActive : ''
+                      }`}
+                      onClick={() => {
+                        onSelectCollection('all');
+                        setIsRenamingPlaylist(false);
+                      }}
+                    >
+                      All tracks
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.collectionChip} ${
+                        selectedCollection === 'liked' ? styles.collectionChipActive : ''
+                      }`}
+                      onClick={() => {
+                        onSelectCollection('liked');
+                        setIsRenamingPlaylist(false);
+                      }}
+                    >
+                      Liked · {favoriteIds.length}
+                    </button>
+                    {playlists.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        className={`${styles.collectionChip} ${
+                          selectedCollection === pl.id ? styles.collectionChipActive : ''
+                        }`}
+                        onClick={() => {
+                          onSelectCollection(pl.id);
+                          setIsRenamingPlaylist(false);
+                        }}
+                      >
+                        {pl.name}
+                      </button>
+                    ))}
+
+                    {isCreatingPlaylist ? (
+                      <form
+                        className={styles.inlineCreateForm}
+                        onSubmit={handleCreatePlaylistSubmit}
+                      >
+                        <input
+                          type="text"
+                          value={newPlaylistName}
+                          onChange={(e) => setNewPlaylistName(e.currentTarget.value)}
+                          placeholder="Playlist name"
+                          aria-label="New playlist name"
+                          className={styles.inlineCreateInput}
+                          autoFocus
+                        />
+                        <button type="submit" className={styles.inlineCreateSubmit}>
+                          Add
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.inlineCreateCancel}
+                          onClick={() => {
+                            setIsCreatingPlaylist(false);
+                            setNewPlaylistName('');
+                          }}
+                          aria-label="Cancel"
+                        >
+                          <X size={13} strokeWidth={1.5} />
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.newChipBtn}
+                        onClick={() => setIsCreatingPlaylist(true)}
+                      >
+                        <Plus size={13} strokeWidth={1.5} />
+                        <span>New</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {selectedCollection === 'all' ? (
+                    <div className={styles.sourceFilter}>
+                      {filterChips.map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          className={`${styles.sourceBtn} ${
+                            activeFilter === chip.id ? styles.sourceBtnActive : ''
+                          }`}
+                          onClick={() => onFilterChange(chip.id)}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className={`${styles.summaryMeta} tabular`}>
+                      {displayedTracks.length}{' '}
+                      {displayedTracks.length === 1 ? 'track' : 'tracks'} · {totalDisplayedMin}m
+                    </span>
+                  )}
+                </div>
+
+                {/* Active Custom Playlist Context Banner (Cover, Play, Import Files/Folder, Rename, Delete) */}
+                {isCustomPlaylistView && activePlaylist && (
+                  <div className={styles.playlistBanner}>
+                    <div className={styles.playlistBannerLead}>
+                      <button
+                        type="button"
+                        className={styles.playlistBannerCoverBtn}
+                        onClick={() => openPlaylistCoverPicker(activePlaylist.id)}
+                        title="Change playlist profile image"
+                        aria-label={`Change cover for ${activePlaylist.name}`}
+                      >
+                        <img
+                          src={activePlaylist.coverUrl}
+                          alt=""
+                          className={styles.playlistBannerCoverImg}
+                          draggable={false}
+                        />
+                        <span className={styles.playlistBannerCoverOverlay} aria-hidden="true">
+                          <Camera size={14} strokeWidth={1.75} />
+                        </span>
+                      </button>
+
+                      {isRenamingPlaylist ? (
+                        <form className={styles.renameForm} onSubmit={handleRenameSubmit}>
+                          <input
+                            type="text"
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.currentTarget.value)}
+                            aria-label="Rename playlist"
+                            className={styles.renameInput}
+                            autoFocus
+                          />
+                          <button type="submit" className={styles.smallActionBtn}>
+                            <Check size={13} strokeWidth={1.5} />
+                            <span>Save</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.smallGhostBtn}
+                            onClick={() => setIsRenamingPlaylist(false)}
+                            aria-label="Cancel rename"
+                          >
+                            <X size={13} strokeWidth={1.5} />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className={styles.playlistBannerText}>
+                          <span className={styles.playlistBannerTitle}>{activePlaylist.name}</span>
+                          <span className={styles.playlistBannerDesc}>
+                            {activePlaylist.description} · {displayedTracks.length}{' '}
+                            {displayedTracks.length === 1 ? 'track' : 'tracks'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {!isRenamingPlaylist && (
+                      <div className={styles.playlistBannerActions}>
+                        <button
+                          type="button"
+                          className={styles.smallActionBtn}
+                          disabled={displayedTracks.length === 0}
+                          onClick={() => {
+                            const first = displayedTracks[0];
+                            if (first) onSelectTrack(first.id, activePlaylist.id);
+                          }}
+                        >
+                          <Play size={13} strokeWidth={1.5} />
+                          <span>Play</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.smallTextBtn}
+                          onClick={() => openPlaylistCoverPicker(activePlaylist.id)}
+                          title="Import custom playlist profile image"
+                        >
+                          <ImagePlus size={13} strokeWidth={1.5} />
+                          <span>Cover</span>
+                        </button>
+                        {activePlaylist.customCover && (
+                          <button
+                            type="button"
+                            className={styles.smallTextBtn}
+                            onClick={() => onResetPlaylistCover(activePlaylist.id)}
+                            title="Reset playlist cover to default"
+                          >
+                            <span>Reset</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.smallTextBtn}
+                          onClick={() => onOpenFiles(activePlaylist.id)}
+                          title={`Import audio files into "${activePlaylist.name}"`}
+                        >
+                          <FileAudio size={13} strokeWidth={1.5} />
+                          <span>Add files</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.smallGhostBtn}
+                          onClick={() => {
+                            setRenameDraft(activePlaylist.name);
+                            setIsRenamingPlaylist(true);
+                          }}
+                          aria-label={`Rename ${activePlaylist.name}`}
+                          title="Rename playlist"
+                        >
+                          <Pencil size={13} strokeWidth={1.5} />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.smallDangerBtn}
+                          onClick={() => {
+                            onDeletePlaylist(activePlaylist.id);
+                            onSelectCollection('all');
+                          }}
+                          aria-label={`Delete ${activePlaylist.name}`}
+                          title="Delete playlist"
+                        >
+                          <Trash2 size={13} strokeWidth={1.5} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Numbered Swiss Track Table */}
+                <div className={styles.tableWrap}>
+                  <div className={styles.tableHead}>
+                    <span className="tabular">#</span>
+                    <span>Track</span>
+                    <span className={styles.colAlbum}>Album</span>
+                    <span className={styles.colRight}>Time</span>
+                    <span aria-hidden="true" />
+                  </div>
+
+                  <div
+                    key={`${selectedCollection}-${sortBy}`}
+                    className={styles.trackList}
+                    role="list"
+                  >
+                    {displayedTracks.length === 0 ? (
+                      <div className={styles.emptyState}>
+                        <p>
+                          {isCustomPlaylistView && activePlaylist
+                            ? `No tracks in "${activePlaylist.name}" yet`
+                            : 'No tracks in this view'}
+                        </p>
+                        <div className={styles.emptyActions}>
+                          <button
+                            type="button"
+                            className={styles.emptyBtn}
+                            onClick={() => onOpenFiles(selectedCollection)}
+                          >
+                            <FileAudio size={15} strokeWidth={1.5} />
+                            <span>
+                              {isCustomPlaylistView && activePlaylist
+                                ? `Import files to ${activePlaylist.name}`
+                                : 'Import audio files'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.emptySecondaryBtn}
+                            onClick={() => onOpenFolder(selectedCollection)}
+                          >
+                            <FolderOpen size={15} strokeWidth={1.5} />
+                            <span>Import folder</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      displayedTracks.map((track, idx) => {
+                        const isActive = track.id === player.currentTrackId;
+                        const isLiked = favoriteSet.has(track.id);
+                        return (
+                          <div
+                            key={track.id}
+                            role="listitem"
+                            style={{ '--row-i': Math.min(idx, 7) } as React.CSSProperties}
+                            className={`${styles.trackRow} ${
+                              isActive ? styles.trackRowActive : ''
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              className={styles.rowMainBtn}
+                              onClick={() => {
+                                if (isActive) onTogglePlay();
+                                else onSelectTrack(track.id, selectedCollection);
+                              }}
+                            >
+                              <span className={`${styles.rowIndex} tabular`}>
+                                {isActive ? (
+                                  player.isPlaying ? (
+                                    <span className={styles.eqBars} aria-label="Playing">
+                                      <span />
+                                      <span />
+                                      <span />
+                                    </span>
+                                  ) : (
+                                    <span className={styles.activeDot} aria-label="Paused track" />
+                                  )
+                                ) : (
+                                  formatTrackIndex(idx)
+                                )}
+                              </span>
+                              <div className={styles.rowTrackCell}>
+                                <img
+                                  src={track.coverUrl}
+                                  alt=""
+                                  className={styles.rowThumb}
+                                  draggable={false}
+                                />
+                                <div className={styles.rowText}>
+                                  <span className={styles.rowTitle}>{track.title}</span>
+                                  <span className={styles.rowArtist}>{track.artist}</span>
+                                </div>
+                              </div>
+                              <span className={styles.rowAlbum}>{track.album}</span>
+                            </button>
+
+                            <span className={`${styles.rowTime} tabular`}>
+                              {formatTime(track.duration)}
+                            </span>
+
+                            <div className={styles.rowActions}>
+                              <button
+                                type="button"
+                                className={styles.rowIconBtn}
+                                onClick={() => onEnqueueNext(track.id)}
+                                aria-label={`Queue ${track.title} next`}
+                                title="Play next"
+                              >
+                                <ListEnd size={14} strokeWidth={1.5} />
+                              </button>
+
+                              <button
+                                type="button"
+                                className={`${styles.rowIconBtn} ${
+                                  isLiked ? styles.likedBtn : ''
+                                }`}
+                                onClick={() => onToggleFavorite(track.id)}
+                                aria-label={
+                                  isLiked
+                                    ? `Remove ${track.title} from favorites`
+                                    : `Save ${track.title} to favorites`
+                                }
+                              >
+                                <Heart
+                                  size={14}
+                                  strokeWidth={1.5}
+                                  fill={isLiked ? 'currentColor' : 'none'}
+                                />
+                              </button>
+
+                              <AddToPlaylistMenu
+                                trackId={track.id}
+                                trackTitle={track.title}
+                                playlists={playlists}
+                                onAddTrack={onAddTrackToPlaylist}
+                                onCreatePlaylist={onCreatePlaylist}
+                                tone={theme}
+                              />
+
+                              {isCustomPlaylistView && activePlaylist ? (
+                                <button
+                                  type="button"
+                                  className={styles.rowIconBtn}
+                                  onClick={() =>
+                                    onRemoveTrackFromPlaylist(activePlaylist.id, track.id)
+                                  }
+                                  aria-label={`Remove ${track.title} from ${activePlaylist.name}`}
+                                  title="Remove from playlist"
+                                >
+                                  <X size={14} strokeWidth={1.5} />
+                                </button>
+                              ) : confirmDeleteTrackId === track.id ? (
+                                <button
+                                  type="button"
+                                  className={styles.rowDeleteConfirmBtn}
+                                  onClick={() => {
+                                    setConfirmDeleteTrackId(null);
+                                    onDeleteTrack(track.id);
+                                  }}
+                                  aria-label={`Confirm delete ${track.title} from VOX`}
+                                >
+                                  Delete?
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={styles.rowDeleteBtn}
+                                  onClick={() => setConfirmDeleteTrackId(track.id)}
+                                  aria-label={`Delete ${track.title} from VOX`}
+                                  title="Delete song from VOX & local vault"
+                                >
+                                  <Trash2 size={13} strokeWidth={1.5} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'playlists' && (
+              <div className={styles.playlistsPane}>
+                <div className={styles.playlistGrid}>
+                  <button
+                    type="button"
+                    className={styles.createTile}
+                    onClick={() => {
+                      const created = onCreatePlaylist();
+                      onSelectCollection(created.id);
+                      setActiveTab('tracks');
+                    }}
+                  >
+                    <Plus size={20} strokeWidth={1.5} />
+                    <span>Create playlist</span>
+                  </button>
+
+                  <div className={styles.playlistCard}>
+                    <button
+                      type="button"
+                      className={styles.playlistCardBtn}
+                      onClick={() => {
+                        onSelectCollection('liked');
+                        switchTab('tracks');
+                      }}
+                    >
+                      <div className={styles.likedCardCover}>
+                        <Heart size={22} strokeWidth={1.5} />
+                      </div>
+                      <div className={styles.playlistCardInfo}>
+                        <span className={styles.playlistCardName}>Liked songs</span>
+                        <span className={`${styles.playlistCardCount} tabular`}>
+                          {favoriteIds.length} {favoriteIds.length === 1 ? 'track' : 'tracks'}
+                        </span>
+                      </div>
+                    </button>
+                  </div>
+
+                  {playlists.map((pl) => {
+                    const plTracks = onGetPlaylistTracks(pl.id);
+                    return (
+                      <div key={pl.id} className={styles.playlistCard}>
+                        <button
+                          type="button"
+                          className={styles.playlistCardBtn}
+                          onClick={() => {
+                            onSelectCollection(pl.id);
+                            switchTab('tracks');
+                          }}
+                        >
+                          <div className={styles.playlistCoverWrap}>
+                            <img
+                              src={pl.coverUrl}
+                              alt=""
+                              className={styles.playlistCardCover}
+                              draggable={false}
+                            />
+                          </div>
+                          <div className={styles.playlistCardInfo}>
+                            <span className={styles.playlistCardName}>{pl.name}</span>
+                            <span className={`${styles.playlistCardCount} tabular`}>
+                              {plTracks.length} {plTracks.length === 1 ? 'track' : 'tracks'}
+                            </span>
+                          </div>
+                        </button>
+
+                        {!pl.isSystem && (
+                          <button
+                            type="button"
+                            className={styles.cardCoverEditBtn}
+                            onClick={() => openPlaylistCoverPicker(pl.id)}
+                            aria-label={`Change cover for ${pl.name}`}
+                            title={`Change cover for ${pl.name}`}
+                          >
+                            <Camera size={13} strokeWidth={1.6} />
+                          </button>
+                        )}
+
+                        {plTracks.length > 0 && (
+                          <button
+                            type="button"
+                            className={styles.cardQuickPlay}
+                            onClick={() => {
+                              const first = plTracks[0];
+                              if (first) onSelectTrack(first.id, pl.id);
+                            }}
+                            aria-label={`Play ${pl.name}`}
+                            title={`Play ${pl.name}`}
+                          >
+                            <Play size={14} strokeWidth={1.5} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'queue' && (
+              <div className={styles.queuePane}>
+                {currentTrack && (
+                  <div className={styles.queueSection}>
+                    <span className={styles.queueSectionTitle}>Now playing</span>
+                    <div className={styles.queueNowRow}>
+                      <img
+                        src={currentTrack.coverUrl}
+                        alt=""
+                        className={styles.rowThumb}
+                        draggable={false}
+                      />
+                      <div className={styles.rowText}>
+                        <span className={styles.queueNowTitle}>{currentTrack.title}</span>
+                        <span className={styles.rowArtist}>
+                          {currentTrack.artist} · {currentTrack.album}
+                        </span>
+                      </div>
+                      <span className={`${styles.rowTime} tabular`}>
+                        {formatTime(currentTrack.duration)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className={styles.queueSection}>
+                  <div className={styles.queueSectionHead}>
+                    <span className={styles.queueSectionTitle}>
+                      Up next ({queuedTracks.length})
+                    </span>
+                    {queuedTracks.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.clearQueueBtn}
+                        onClick={onClearQueue}
+                      >
+                        Clear queue
+                      </button>
+                    )}
+                  </div>
+
+                  {queuedTracks.length === 0 ? (
+                    <div className={styles.queueEmpty}>
+                      Click the play-next icon on any track in Index to line it up here
+                    </div>
+                  ) : (
+                    <div className={styles.queueList} role="list">
+                      {queuedTracks.map((track, idx) => (
+                        <div key={`${track.id}-${idx}`} role="listitem" className={styles.queueRow}>
+                          <button
+                            type="button"
+                            className={styles.queueRowMain}
+                            onClick={() => onPlayQueuedTrack(idx)}
+                          >
+                            <span className={`${styles.rowIndex} tabular`}>
+                              {formatTrackIndex(idx)}
+                            </span>
+                            <img
+                              src={track.coverUrl}
+                              alt=""
+                              className={styles.rowThumb}
+                              draggable={false}
+                            />
+                            <div className={styles.rowText}>
+                              <span className={styles.rowTitle}>{track.title}</span>
+                              <span className={styles.rowArtist}>{track.artist}</span>
+                            </div>
+                          </button>
+
+                          <div className={styles.queueRowControls}>
+                            <button
+                              type="button"
+                              className={styles.rowIconBtn}
+                              disabled={idx === 0}
+                              onClick={() => onMoveQueueItem(idx, idx - 1)}
+                              aria-label={`Move ${track.title} up`}
+                            >
+                              <ChevronUp size={14} strokeWidth={1.5} />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.rowIconBtn}
+                              disabled={idx === queuedTracks.length - 1}
+                              onClick={() => onMoveQueueItem(idx, idx + 1)}
+                              aria-label={`Move ${track.title} down`}
+                            >
+                              <ChevronDown size={14} strokeWidth={1.5} />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.rowIconBtn}
+                              onClick={() => onRemoveFromQueue(idx)}
+                              aria-label={`Remove ${track.title} from queue`}
+                            >
+                              <X size={14} strokeWidth={1.5} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className={styles.queueSection}>
+                  <div className={styles.queueSectionHead}>
+                    <span className={styles.queueSectionTitle}>
+                      {player.shuffle
+                        ? `Next in shuffle · ${playbackContextName}`
+                        : `Next in ${playbackContextName}`}
+                    </span>
+                    {player.shuffle && upcomingTracks.length > 1 && (
+                      <button
+                        type="button"
+                        className={styles.reshuffleBtn}
+                        onClick={onReshuffleUpcoming}
+                        title="Generate a fresh balanced shuffle order"
+                      >
+                        <Shuffle size={12} strokeWidth={1.6} />
+                        <span>Reshuffle</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.queueList}>
+                    {upcomingTracks.length === 0 ? (
+                      <div className={styles.queueEmpty}>
+                        End of {player.shuffle ? 'shuffle cycle' : playbackContextName}
+                      </div>
+                    ) : (
+                      upcomingTracks.map((track) => (
+                        <button
+                          key={`lib-${track.id}`}
+                          type="button"
+                          className={styles.queueLibRow}
+                          onClick={() => onSelectUpcomingTrack(track.id)}
+                        >
+                          <img
+                            src={track.coverUrl}
+                            alt=""
+                            className={styles.rowThumb}
+                            draggable={false}
+                          />
+                          <div className={styles.rowText}>
+                            <span className={styles.rowTitle}>{track.title}</span>
+                            <span className={styles.rowArtist}>{track.artist}</span>
+                          </div>
+                          <span className={`${styles.rowTime} tabular`}>
+                            {formatTime(track.duration)}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'lyrics' && (
+              <div className={styles.lyricsPane}>
+                <LyricsStream
+                  lyrics={lyrics}
+                  track={currentTrack}
+                  currentTime={player.currentTime}
+                  isPlaying={player.isPlaying}
+                  onSeekToLine={onSeek}
+                  onSearchLyrics={onSearchLyrics}
+                  onApplyLyricsCandidate={onApplyLyricsCandidate}
+                  mode="standard"
+                />
+              </div>
+            )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Hidden image picker for custom playlist profile covers */}
+      <input
+        ref={playlistCoverInputRef}
+        type="file"
+        accept="image/*"
+        className={styles.hiddenFileInput}
+        onChange={handlePlaylistCoverFileChange}
+        tabIndex={-1}
+      />
+
+      {/* Non-blocking Live-Preview Settings Drawer */}
+      <SettingsDrawer
+        open={settingsOpen}
+        theme={theme}
+        visuals={visuals}
+        introPrefs={introPrefs}
+        isSyncingOffline={isSyncingOffline}
+        offlineSavedPlaylistCount={offlineSavedPlaylistCount}
+        offlineSavedLocalCount={offlineSavedLocalCount}
+        onChangeTheme={onChangeTheme}
+        onChangeAudioVisualizer={onChangeAudioVisualizer}
+        onChangeMediaVisualizer={onChangeMediaVisualizer}
+        onChangeIntroPrefs={onChangeIntroPrefs}
+        onReplayIntro={onReplayIntro}
+        onSyncOffline={onSyncOffline}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      {/* Native Accessible Keyboard Shortcuts Modal */}
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        theme={theme}
+        onClose={() => setShortcutsOpen(false)}
+      />
+    </div>
+  );
+};
