@@ -1,0 +1,460 @@
+/* Shared artwork swap */
+.artImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: artSwap 280ms var(--ease-fluid) both;
+  }
+}
+
+.artEmpty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  color: var(--ink-muted);
+}
+
+/* ============================================================
+   1. VINYL SLEEVE — Sliding disc with unmistakable conic spin
+   ============================================================ */
+.vinylStage {
+  position: relative;
+  width: 232px;
+  height: 232px;
+  margin: 4px auto 2px;
+  transform: translateX(-18px);
+  flex-shrink: 0;
+}
+
+.vinylStageLarge {
+  width: 288px;
+  height: 288px;
+  margin: 0 auto 8px;
+  transform: translateX(-22px);
+}
+
+.vinylSlide {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  transform: translate3d(20px, 0, 0);
+  transition: transform 520ms var(--ease-fluid);
+}
+
+.vinylSlideOut {
+  transform: translate3d(52px, 0, 0);
+}
+
+.vinylPlatter {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    #181817 0%,
+    #242422 36%,
+    #141413 37%,
+    #20201e 60%,
+    #121211 61%,
+    #1e1e1c 86%,
+    #141413 100%
+  );
+  border: 1px solid rgba(244, 241, 234, 0.22);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: spinDisc 4.8s linear infinite;
+    animation-play-state: paused;
+  }
+}
+
+.vinylPlatterSpinning {
+  @media (prefers-reduced-motion: no-preference) {
+    animation-play-state: running;
+  }
+}
+
+/* Rotating diagonal light sheen across the grooves so spin is immediately visible */
+.vinylAnisotropicSheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0) 0deg,
+    rgba(255, 255, 255, 0.2) 22deg,
+    rgba(255, 255, 255, 0.04) 48deg,
+    rgba(255, 255, 255, 0) 95deg,
+    rgba(255, 255, 255, 0) 170deg,
+    rgba(255, 255, 255, 0.16) 198deg,
+    rgba(255, 255, 255, 0.03) 228deg,
+    rgba(255, 255, 255, 0) 275deg,
+    rgba(217, 67, 38, 0.16) 318deg,
+    rgba(255, 255, 255, 0) 360deg
+  );
+}
+
+.vinylGrooves {
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 0 0 9px transparent,
+    inset 0 0 0 10px rgba(255, 255, 255, 0.08),
+    inset 0 0 0 20px transparent,
+    inset 0 0 0 21px rgba(255, 255, 255, 0.07),
+    inset 0 0 0 32px transparent,
+    inset 0 0 0 33px rgba(255, 255, 255, 0.06);
+}
+
+/* Subtle index pips near the vinyl edge so rotation reads cleanly even in dark mode */
+.vinylRimDot,
+.vinylRimDotOpp {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(244, 241, 234, 0.35);
+}
+
+.vinylRimDot {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.vinylRimDotOpp {
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: rgba(244, 241, 234, 0.7);
+}
+
+.vinylCenterLabel {
+  position: relative;
+  z-index: 1;
+  width: 34%;
+  height: 34%;
+  border-radius: 50%;
+  background-color: var(--accent);
+  border: 3px solid #161616;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vinylSpindle {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--bg-card);
+  border: 1px solid rgba(0, 0, 0, 0.4);
+}
+
+.sleeveFrame {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  background-color: var(--bg-subtle);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+  transition: transform 420ms var(--ease-fluid);
+}
+
+.sleeveFramePlaying {
+  transform: translate3d(-4px, 0, 0);
+}
+
+/* ============================================================
+   2. TURNTABLE DISC — Full spinning vinyl + pivoting tonearm
+   ============================================================ */
+.turntableStage {
+  position: relative;
+  width: 244px;
+  height: 244px;
+  margin: 2px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stageLarge {
+  width: 296px;
+  height: 296px;
+}
+
+.platterWell {
+  width: 92%;
+  height: 92%;
+  border-radius: 50%;
+  padding: 6px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--hairline-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fullRecord {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background-color: #161615;
+  border: 1px solid rgba(244, 241, 234, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: spinDisc 7.5s linear infinite;
+    animation-play-state: paused;
+  }
+}
+
+.recordSpinning {
+  @media (prefers-reduced-motion: no-preference) {
+    animation-play-state: running;
+  }
+}
+
+.recordSheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 20deg,
+    rgba(255, 255, 255, 0) 0deg,
+    rgba(255, 255, 255, 0.16) 28deg,
+    rgba(255, 255, 255, 0) 70deg,
+    rgba(255, 255, 255, 0) 180deg,
+    rgba(255, 255, 255, 0.14) 210deg,
+    rgba(255, 255, 255, 0) 250deg
+  );
+}
+
+.recordGrooves {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 0 0 8px transparent,
+    inset 0 0 0 9px rgba(255, 255, 255, 0.08),
+    inset 0 0 0 17px transparent,
+    inset 0 0 0 18px rgba(255, 255, 255, 0.06);
+}
+
+.recordArtDisk {
+  position: relative;
+  z-index: 2;
+  width: 62%;
+  height: 62%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #141413;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.recordArtImg {
+  width: 104%;
+  height: 104%;
+  margin: -2%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.centerPin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background-color: var(--bg-card);
+  border: 3px solid var(--accent);
+}
+
+/* Pivoting Swiss Tonearm */
+.tonearmPivot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  transform-origin: 12px 12px;
+  transform: rotate(-10deg);
+  transition: transform 500ms var(--ease-fluid);
+  z-index: 4;
+}
+
+.tonearmEngaged {
+  transform: rotate(16deg);
+}
+
+.tonearmBase {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background-color: var(--bg-card);
+  border: 2px solid var(--ink-muted);
+}
+
+.tonearmShaft {
+  position: absolute;
+  top: 12px;
+  left: 11px;
+  width: 2px;
+  height: 128px;
+  background-color: var(--ink-secondary);
+  border-radius: 1px;
+}
+
+.stageLarge .tonearmShaft {
+  height: 158px;
+}
+
+.tonearmHead {
+  position: absolute;
+  top: 132px;
+  left: 7px;
+  width: 10px;
+  height: 18px;
+  border-radius: 2px;
+  background-color: var(--accent);
+  transform: rotate(18deg);
+}
+
+.stageLarge .tonearmHead {
+  top: 162px;
+}
+
+/* ============================================================
+   3. PULSE HALO — Floating artwork inside 60fps radial ring
+   ============================================================ */
+.haloStage {
+  position: relative;
+  width: 252px;
+  height: 252px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.haloStageLarge {
+  width: 312px;
+  height: 312px;
+}
+
+.haloCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.haloArtFrame {
+  position: relative;
+  z-index: 2;
+  width: 68%;
+  height: 68%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1px solid var(--hairline-strong);
+  background-color: var(--bg-subtle);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+  transition: transform 360ms var(--ease-fluid);
+}
+
+.haloArtFrame .artImg {
+  width: 104%;
+  height: 104%;
+  margin: -2%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.haloArtPlaying {
+  transform: scale(1.03);
+}
+
+/* ============================================================
+   4. MINIMAL FRAME — Pure gallery sleeve + hairline progress
+   ============================================================ */
+.minimalStage {
+  width: 236px;
+  height: 236px;
+  margin: 4px auto 2px;
+  flex-shrink: 0;
+}
+
+.minimalFrame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  background-color: var(--bg-subtle);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+}
+
+.minimalEdgeTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background-color: rgba(0, 0, 0, 0.2);
+}
+
+.minimalEdgeFill {
+  width: 100%;
+  height: 100%;
+  background-color: var(--accent);
+  transform-origin: left center;
+}
+
+@keyframes spinDisc {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes artSwap {
+  from {
+    opacity: 0.4;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

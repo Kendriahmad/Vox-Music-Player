@@ -1,0 +1,636 @@
+.wrapper {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.metaBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 4px 10px;
+  flex-shrink: 0;
+}
+
+.sourceMeta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--lyrics-muted, currentColor);
+  opacity: 0.78;
+}
+
+.fixMatchBtn {
+  height: 24px;
+  padding-inline: 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--hairline, rgba(128, 128, 128, 0.2));
+  color: var(--lyrics-muted, currentColor);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fixMatchBtn:hover {
+  color: var(--lyrics-text, currentColor);
+  background-color: var(--lyrics-hover, rgba(128, 128, 128, 0.08));
+}
+
+/* Inline Online Lyrics Search Panel */
+.searchPanel {
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-card, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--hairline-strong, rgba(128, 128, 128, 0.2));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: searchIn 180ms var(--ease-fluid) both;
+  }
+}
+
+.searchForm {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 10px;
+  color: var(--lyrics-muted, currentColor);
+  pointer-events: none;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px 0 30px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline, rgba(128, 128, 128, 0.2));
+  background-color: var(--bg-page, transparent);
+  color: var(--lyrics-text, currentColor);
+  font-size: 12px;
+}
+
+.searchSubmit {
+  height: 30px;
+  padding-inline: 12px;
+  border-radius: 6px;
+  background-color: var(--btn-play-bg, #121212);
+  color: var(--btn-play-ink, #ffffff);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.searchClose {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lyrics-muted, currentColor);
+}
+
+.searchClose:hover {
+  color: var(--lyrics-text, currentColor);
+  background-color: var(--lyrics-hover, rgba(128, 128, 128, 0.08));
+}
+
+.searchResults {
+  max-height: 184px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.searchStatus {
+  padding: 8px 4px;
+  font-size: 12px;
+  color: var(--lyrics-muted, currentColor);
+}
+
+.resultRow {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+
+.resultRow:hover {
+  background-color: var(--lyrics-hover, rgba(128, 128, 128, 0.1));
+}
+
+.resultMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.resultTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lyrics-text, currentColor);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resultArtist {
+  font-size: 11px;
+  color: var(--lyrics-muted, currentColor);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resultBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.syncedPill {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--lyrics-accent, #d94326);
+  border: 1px solid currentColor;
+}
+
+.resultDur {
+  font-size: 11px;
+  color: var(--lyrics-muted, currentColor);
+}
+
+/* Scrollable Lyrics Stream */
+.streamContainer {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 8px 88px;
+}
+
+.compact {
+  padding: 8px 4px 64px;
+}
+
+/* Cinema Focus Mode (Editorial): Soft top/bottom fade mask & distraction-free scroll */
+.editorial {
+  padding: 40px calc(10% + 14px) 140px 4px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 10%,
+    #000 84%,
+    transparent 100%
+  );
+}
+
+.editorial::-webkit-scrollbar {
+  display: none;
+}
+
+.lyricList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editorial .lyricList {
+  gap: 20px;
+}
+
+.lyricRow {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: var(--lyrics-muted, currentColor);
+  opacity: 0.78;
+  transition:
+    opacity 360ms var(--ease-fluid),
+    color 360ms var(--ease-fluid),
+    background-color var(--dur-fast) var(--ease-fluid),
+    transform 460ms var(--ease-fluid),
+    filter 420ms var(--ease-fluid);
+}
+
+.lyricRow:hover {
+  opacity: 1 !important;
+  filter: blur(0px) !important;
+  background-color: var(--lyrics-hover, rgba(128, 128, 128, 0.08));
+}
+
+.lyricPast {
+  opacity: 0.38;
+}
+
+.lyricActive {
+  opacity: 1;
+  color: var(--lyrics-text, currentColor);
+  transform: translate3d(4px, 0, 0);
+}
+
+/* ============================================================
+   DYNAMIC EDITORIAL FOCUS MODE (Zero-reflow GPU scale + DOF blur + live sweep)
+   ============================================================ */
+.editorial .lyricRow {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  padding: 6px 8px 6px 0;
+  transform-origin: left center;
+  will-change: transform, opacity, filter;
+}
+
+.editorial .lyricRow:hover {
+  background-color: transparent;
+}
+
+.editorial .lyricRow[data-dist='1'] {
+  opacity: 0.46;
+  transform: scale(0.87) translate3d(0, 0, 0);
+  filter: blur(0.4px);
+}
+
+.editorial .lyricRow[data-dist='2'] {
+  opacity: 0.28;
+  transform: scale(0.83) translate3d(0, 0, 0);
+  filter: blur(1px);
+}
+
+.editorial .lyricRow[data-dist='3'] {
+  opacity: 0.16;
+  transform: scale(0.8) translate3d(0, 0, 0);
+  filter: blur(1.6px);
+}
+
+/* Hovering the entire lyrics region softly sharpens surrounding lines for easy seeking */
+.editorial:hover .lyricRow[data-dist='1'],
+.editorial:hover .lyricRow[data-dist='2'],
+.editorial:hover .lyricRow[data-dist='3'] {
+  filter: blur(0px);
+}
+
+.editorial .lyricActive {
+  opacity: 1;
+  filter: blur(0px);
+  transform: scale(1.09) translate3d(6px, 0, 0);
+}
+
+.activeRail {
+  width: 3px;
+  border-radius: 2px;
+  background-color: var(--lyrics-accent, #d94326);
+  flex-shrink: 0;
+  opacity: 0;
+  transform: scaleY(0.2);
+  transform-origin: center;
+  transition:
+    opacity 320ms var(--ease-fluid),
+    transform 420ms var(--ease-fluid);
+}
+
+.editorial .lyricActive .activeRail {
+  opacity: 1;
+  transform: scaleY(0.88);
+}
+
+.lyricTime {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--lyrics-muted, currentColor);
+}
+
+.lyricActive .lyricTime {
+  color: var(--lyrics-accent, currentColor);
+}
+
+.lyricText {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+  transition:
+    font-size 240ms var(--ease-fluid),
+    line-height 240ms var(--ease-fluid),
+    color 240ms var(--ease-fluid);
+}
+
+.standard .lyricText {
+  font-size: 15px;
+  line-height: 23px;
+}
+
+.lyricActive .lyricText {
+  font-weight: 600;
+  color: var(--lyrics-text, currentColor);
+}
+
+.standard .lyricActive .lyricText {
+  font-size: 19.5px;
+  line-height: 28px;
+}
+
+/* Unified base size in editorial mode prevents layout jumps while GPU scale makes active line noticeably larger */
+.editorial .lyricText {
+  font-family: var(--font-sans);
+  font-size: clamp(22px, 2.35vw, 29px);
+  line-height: 1.32;
+  letter-spacing: -0.018em;
+  font-weight: 500;
+  color: var(--lyrics-text, currentColor);
+}
+
+.editorial .lyricActive .lyricText {
+  font-weight: 600;
+}
+
+/* Live left-to-right progressive lyric illumination on the active line */
+.editorial .lyricActive .lyricText {
+  --sweep-pct: 100%;
+  background-image: linear-gradient(
+    90deg,
+    var(--lyrics-text, #f4f1ea) 0%,
+    var(--lyrics-text, #f4f1ea) var(--sweep-pct),
+    color-mix(in srgb, var(--lyrics-text, #f4f1ea) 42%, transparent) calc(var(--sweep-pct) + 14%),
+    color-mix(in srgb, var(--lyrics-text, #f4f1ea) 42%, transparent) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Intro / Interlude waiting indicator */
+.interludeDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 20px 17px;
+}
+
+.interludeDots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--lyrics-accent, #d94326);
+  opacity: 0.35;
+}
+
+.interludeActive span {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: dotBreathe 1.4s var(--ease-fluid) infinite;
+  }
+}
+
+.interludeActive span:nth-child(2) {
+  animation-delay: 220ms;
+}
+
+.interludeActive span:nth-child(3) {
+  animation-delay: 440ms;
+}
+
+.plainLyrics {
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 26px;
+  color: var(--lyrics-text, currentColor);
+  opacity: 0.88;
+}
+
+.editorial .plainLyrics {
+  font-size: 19px;
+  line-height: 32px;
+}
+
+.emptyState {
+  flex: 1;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--lyrics-muted, currentColor);
+}
+
+.stateTitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--lyrics-text, currentColor);
+}
+
+.stateCaption {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.78;
+  max-width: 280px;
+}
+
+.emptySearchBtn {
+  margin-top: 8px;
+  height: 32px;
+  padding-inline: 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--btn-play-bg, #121212);
+  color: var(--btn-play-ink, #ffffff);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spinIcon {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: gentleSpin 1.3s linear infinite;
+  }
+}
+
+@keyframes gentleSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dotBreathe {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes searchIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* =====================================================================
+   CRIMSON BLOOM SCOPED LYRICS READABILITY (STRICTLY ZERO LEAKAGE)
+   Always keeps clean normal sans-serif (--font-sans) with crisp black
+   lifted shadow and distinct inactive vs active colors over Kebun Mawar.
+   ===================================================================== */
+:global(html[data-theme='crimson-bloom']) .lyricRow {
+  color: #b4aaa2;
+  opacity: 0.92;
+  font-family: var(--font-sans);
+}
+
+:global(html[data-theme='crimson-bloom']) .lyricPast {
+  opacity: 0.62;
+}
+
+:global(html[data-theme='crimson-bloom']) .lyricText,
+:global(html[data-theme='crimson-bloom']) .lyricTime,
+:global(html[data-theme='crimson-bloom']) .plainLyrics,
+:global(html[data-theme='crimson-bloom']) .sourceMeta {
+  font-family: var(--font-sans);
+  text-shadow:
+    0 1px 0 #000000,
+    0 2px 6px rgba(0, 0, 0, 0.98),
+    0 0 12px rgba(0, 0, 0, 0.85);
+}
+
+:global(html[data-theme='crimson-bloom']) .lyricTime {
+  font-family: var(--font-mono);
+}
+
+:global(html[data-theme='crimson-bloom']) .lyricActive {
+  color: #ffffff;
+  opacity: 1;
+}
+
+:global(html[data-theme='crimson-bloom']) .lyricActive .lyricText {
+  color: #ffffff;
+  text-shadow:
+    0 1px 0 #000000,
+    0 2px 8px rgba(0, 0, 0, 0.98),
+    0 0 18px rgba(224, 27, 36, 0.42);
+}
+
+:global(html[data-theme='crimson-bloom']) .editorial .lyricRow {
+  color: #b4aaa2;
+}
+
+:global(html[data-theme='crimson-bloom']) .editorial .lyricText {
+  color: #b4aaa2;
+}
+
+:global(html[data-theme='crimson-bloom']) .editorial .lyricActive .lyricText {
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #ffffff;
+  text-shadow:
+    0 1px 0 #000000,
+    0 2px 10px rgba(0, 0, 0, 0.98),
+    0 0 22px rgba(224, 27, 36, 0.48);
+}
+
+:global(html[data-theme='crimson-bloom']) .editorial .lyricActive .activeRail {
+  background-color: #e01b24;
+  box-shadow: 0 0 12px rgba(224, 27, 36, 0.72);
+}
+
+/* =====================================================================
+   BLUE REEF SCOPED LYRICS READABILITY (STRICTLY ZERO LEAKAGE)
+   Clean sans-serif with oceanic contrast & crisp bioluminescent active highlight.
+   ===================================================================== */
+:global(html[data-theme='blue-reef']) .lyricRow {
+  color: #9dc2e0;
+  opacity: 0.92;
+  font-family: var(--font-sans);
+}
+
+:global(html[data-theme='blue-reef']) .lyricPast {
+  opacity: 0.6;
+}
+
+:global(html[data-theme='blue-reef']) .lyricText,
+:global(html[data-theme='blue-reef']) .lyricTime,
+:global(html[data-theme='blue-reef']) .plainLyrics,
+:global(html[data-theme='blue-reef']) .sourceMeta {
+  font-family: var(--font-sans);
+  text-shadow:
+    0 1px 0 rgba(2, 8, 18, 0.96),
+    0 2px 6px rgba(2, 10, 22, 0.92);
+}
+
+:global(html[data-theme='blue-reef']) .lyricTime {
+  font-family: var(--font-mono);
+}
+
+:global(html[data-theme='blue-reef']) .lyricActive {
+  color: #ffffff;
+  opacity: 1;
+}
+
+:global(html[data-theme='blue-reef']) .lyricActive .lyricText {
+  color: #ffffff;
+  text-shadow:
+    0 1px 0 rgba(2, 8, 18, 0.98),
+    0 2px 8px rgba(2, 10, 22, 0.95),
+    0 0 16px rgba(66, 212, 255, 0.45);
+}
+
+:global(html[data-theme='blue-reef']) .editorial .lyricRow,
+:global(html[data-theme='blue-reef']) .editorial .lyricText {
+  color: #a6cbe8;
+}
+
+:global(html[data-theme='blue-reef']) .editorial .lyricActive .lyricText {
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #ffffff;
+  text-shadow:
+    0 1px 0 rgba(2, 8, 18, 0.98),
+    0 2px 10px rgba(2, 10, 22, 0.96),
+    0 0 20px rgba(66, 212, 255, 0.52);
+}
+
+:global(html[data-theme='blue-reef']) .editorial .lyricActive .activeRail {
+  background-color: #42d4ff;
+  box-shadow: 0 0 12px rgba(66, 212, 255, 0.72);
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <style>
+    .disc { fill: #111110; }
+    .pearl { fill: #D94326; }
+    @media (prefers-color-scheme: dark) {
+      .disc { fill: #F6F5F1; }
+    }
+  </style>
+  <path class="disc" d="M29.5 28.9Q34.5 24.5 38 30.5L56.5 67.5Q60 73.5 63.5 67.5L82 30.5Q85.5 24.5 90.5 28.9A45 45 0 1 1 29.5 28.9Z"/>
+  <circle class="pearl" cx="60" cy="38" r="8.5"/>
+</svg>

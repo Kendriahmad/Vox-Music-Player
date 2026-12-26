@@ -1,36 +1,85 @@
-# VOX — Beta (Standalone HTML)
+<div align="center">
 
-> **Status: BETA (`v0.2.0-beta`)**
-> Versi ini masih dalam tahap **beta** dan dapat mengalami perubahan fitur maupun bug di berbagai browser.
+# VOX
 
-Pemutar musik minimalis bergaya *vinyl deck* dalam **satu file HTML mandiri (`index.html`)** — mudah dibagikan, bisa dibuka langsung di browser tanpa instalasi, atau dijalankan melalui GitHub Pages.
+**Music player lokal buat Windows. Zero iklan, vibes maksimal.**
 
-## Cara Menggunakan
+*by **Corvus Club***
 
-1. **Langsung di browser (lokal):** Download file [`index.html`](./index.html) lalu klik dua kali untuk membukanya di Chrome, Edge, Firefox, atau Safari modern.
-2. **Online (GitHub Pages):** Setelah repo di-publish dengan GitHub Pages (branch `main`, folder `/ (root)`), buka URL GitHub Pages repo ini.
-3. **Impor lagu lokal:** Klik tombol import atau drag & drop file / folder `.mp3`, `.wav`, atau `.flac` ke jendela player.
+[![Download VOX v1.0.0](https://img.shields.io/badge/Download_Windows-v1.0.0-d94326?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Kendriahmad/Vox-Music-Player/releases/latest)
+[![Publisher](https://img.shields.io/badge/Publisher-Corvus_Club-111110?style=for-the-badge)](https://github.com/Kendriahmad/Vox-Music-Player)
 
-## Fitur Utama
+</div>
 
-- **12 palet warna** (6 Light & 6 Dark) dengan transisi ink-spill:
-  - Light: Warm light, Matcha paper, Espresso cream, Glacier slate, Rosewood studio, Brutalist
-  - Dark: Matte dark, Cobalt blue, Forest vinyl, Oxblood nocturne, Amber tape, Graphite lime
-- **Visualisasi media & audio:** Vinyl sleeve, Turntable disc, Pulse halo, Minimal frame + Precision bars, Sine ribbon, Spectrum, Oscilloscope
-- **Playlist & library lokal:** Buat/rename/hapus playlist, cover kustom, favorit, antrean (*Up Next*), pencarian, filter, pengurutan
-- **Audio Engine:** EQ 5-band dengan preset, kecepatan putar, sleep timer, shuffle seimbang, repeat
-- **Lirik tersinkronisasi & info artis** (memerlukan koneksi internet saat pertama kali diambil, lalu disimpan di cache offline)
-- **Simpan offline:** Opsi *Save library, info & lyrics* di Settings menyimpan playlist, cover kustom, lagu lokal, dan cache info/lirik ke penyimpanan browser (`IndexedDB` + `localStorage`)
+---
 
-## Catatan & Batasan Beta
+Bosen sama media player bawaan Windows yang kaku, atau app streaming yang dikit-dikit nongol iklan? **VOX** dibikin buat gantiin media player Windows kamu — simpel, estetik, ringan, dan **100% jalan pake file lagu lokal** di PC kamu. Gak perlu langganan, gak ada iklan nyempil, gak pake ribet.
 
-- **Belum stabil penuh (Beta):** Penyimpanan `IndexedDB`/`localStorage` pada protokol `file://` dapat berbeda antar browser atau mode penyamaran (*incognito*). Untuk penyimpanan lokal paling konsisten, gunakan lewat `https://` (mis. GitHub Pages) atau localhost.
-- **Kontrol jendela desktop:** Tombol minimize dan close hanya berfungsi pada versi desktop (Tauri). Tombol maximize bekerja sebagai fullscreen di browser.
-- **Font eksternal:** `Inter`, `Instrument Serif`, dan `JetBrains Mono` dimuat dari Google Fonts saat online; saat offline otomatis memakai font sistem tanpa merusak tampilan.
-- **Kode sumber terpisah:** Folder [`source/`](./source/) berisi source React + TypeScript + Vite untuk mem-build ulang `index.html`:
-  ```bash
-  cd source
-  npm install
-  npm run build
-  ```
-  Hasil build satu file berada di `source/dist/index.html`.
+> **Info pas install (Windows SmartScreen):**  
+> VOX dirilis oleh **Corvus Club** sebagai aplikasi indie (belum pakai sertifikat berbayar Windows). Kalau pas buka installer muncul layar biru *"Windows protected your PC"*, itu normal kok — tinggal klik **More info → Run anyway** aja.
+
+---
+
+## Yang Bikin Enak Dipake
+
+- **Pengganti Media Player Windows, 100% Lokal & Bebas Iklan** — tinggal drag & drop file atau folder lagu kamu (`MP3`, `FLAC`, `WAV`, `M4A`, `OGG`). Semua playlist, favorit, dan settingan kamu langsung **ke-save otomatis** di PC tanpa perlu pencet tombol save lagi.
+- **Sync Lyrics yang Jalan Offline** — lirik lagu otomatis di-download pas kamu lagi online, terus langsung kesimpen lokal di PC. Pas internet mati atau lagi mode pesawat? Lirik tetap sinkron real-time bareng lagunya.
+- **10 Tema Kece Sesuai Mood** — dari yang clean minimalis, brutalist nyentrik, sampai tema spesial beranimasi kayak *Crimson Bloom* dan *Blue Reef*.
+- **Visualizer & Kontrol Lengkap** — pilihan gaya deck (vinyl sleeve, turntable, pulse halo, minimal frame), equalizer 5-band, sleep timer, dan mode Focus buat dengerin musik tanpa distraksi.
+
+---
+
+## Tampilan Index & Mode Focus (Sync Lyrics Offline)
+
+Dari halaman utama (**Index**) sampai layar penuh (**Focus Mode**), lirik tetap ikut jalan pas sama lagunya — dan tetap kebuka offline setelah sekali di-download.
+
+| Index View | Index + Sync Lyrics |
+| :---: | :---: |
+| ![VOX Index View](docs/screenshots/index-view.png) | ![VOX Index Sync Lyrics](docs/screenshots/index-lyrics.png) |
+
+### Focus Mode
+
+![VOX Focus Mode Sync Lyrics](docs/screenshots/focus-lyrics.png)
+
+---
+
+## 10 Tema Sesuai Mood Kamu
+
+Ganti vibe kapan aja langsung dari Settings — ini semua 10 tema yang udah ready di **VOX**:
+
+| Warm Light | Glacier Slate |
+| :---: | :---: |
+| ![Warm Light](docs/screenshots/theme-light.png) | ![Glacier Slate](docs/screenshots/theme-glacier-slate.png) |
+
+| Brutalist | Matte Dark |
+| :---: | :---: |
+| ![Brutalist](docs/screenshots/theme-brutalist.png) | ![Matte Dark](docs/screenshots/theme-dark.png) |
+
+| Cobalt Blue | Forest Vinyl |
+| :---: | :---: |
+| ![Cobalt Blue](docs/screenshots/theme-cobalt.png) | ![Forest Vinyl](docs/screenshots/theme-forest-vinyl.png) |
+
+| Amber Tape | Graphite Lime |
+| :---: | :---: |
+| ![Amber Tape](docs/screenshots/theme-amber-tape.png) | ![Graphite Lime](docs/screenshots/theme-graphite-lime.png) |
+
+| Crimson Bloom | Blue Reef |
+| :---: | :---: |
+| ![Crimson Bloom](docs/screenshots/theme-crimson-bloom.png) | ![Blue Reef](docs/screenshots/theme-blue-reef.png) |
+
+---
+
+## Cara Install
+
+1. Buka halaman [**Releases**](https://github.com/Kendriahmad/Vox-Music-Player/releases/latest) dan download **`VOX_1.0.0_x64-setup.exe`**.
+2. Jalanin installer-nya (kalau muncul SmartScreen, klik **More info → Run anyway**).
+3. Buka **VOX**, masukin lagu lokal kamu, dan langsung play.
+
+---
+
+<div align="center">
+
+Dibuat oleh **Corvus Club**  
+Versi web beta lama tetap tersimpan di branch [`beta`](https://github.com/Kendriahmad/Vox-Music-Player/tree/beta) · [Release Beta Arsip](https://github.com/Kendriahmad/Vox-Music-Player/releases/tag/v0.1.0-beta)
+
+</div>
