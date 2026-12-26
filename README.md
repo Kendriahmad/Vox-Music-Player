@@ -2,7 +2,7 @@
 
 # VOX
 
-**Music player lokal buat Windows. Zero iklan, vibes maksimal.**
+**Local music player for Windows. Zero ads, pure vibes.**
 
 *by **Corvus Club***
 
@@ -13,39 +13,27 @@
 
 ---
 
-Bosen sama media player bawaan Windows yang kaku, atau app streaming yang dikit-dikit nongol iklan? **VOX** dibikin buat gantiin media player Windows kamu — simpel, estetik, ringan, dan **100% jalan pake file lagu lokal** di PC kamu. Gak perlu langganan, gak ada iklan nyempil, gak pake ribet.
+Tired of the default Windows media player or apps packed with ads? **VOX** runs purely on your local music files—no subscriptions, no pop-ups, no clutter.
 
-> **Info pas install (Windows SmartScreen):**  
-> VOX dirilis oleh **Corvus Club** sebagai aplikasi indie (belum pakai sertifikat berbayar Windows). Kalau pas buka installer muncul layar biru *"Windows protected your PC"*, itu normal kok — tinggal klik **More info → Run anyway** aja.
+## Highlights
 
----
-
-## Yang Bikin Enak Dipake
-
-- **Pengganti Media Player Windows, 100% Lokal & Bebas Iklan** — tinggal drag & drop file atau folder lagu kamu (`MP3`, `FLAC`, `WAV`, `M4A`, `OGG`). Semua playlist, favorit, dan settingan kamu langsung **ke-save otomatis** di PC tanpa perlu pencet tombol save lagi.
-- **Sync Lyrics yang Jalan Offline** — lirik lagu otomatis di-download pas kamu lagi online, terus langsung kesimpen lokal di PC. Pas internet mati atau lagi mode pesawat? Lirik tetap sinkron real-time bareng lagunya.
-- **10 Tema Kece Sesuai Mood** — dari yang clean minimalis, brutalist nyentrik, sampai tema spesial beranimasi kayak *Crimson Bloom* dan *Blue Reef*.
-- **Visualizer & Kontrol Lengkap** — pilihan gaya deck (vinyl sleeve, turntable, pulse halo, minimal frame), equalizer 5-band, sleep timer, dan mode Focus buat dengerin musik tanpa distraksi.
+- **100% local & ad-free** — built to replace the default Windows media player using your own music library.
+- **Offline synced lyrics** — downloads once online, keeps syncing even when you're offline.
+- **10 clean themes** — switch up the look anytime to match your mood.
 
 ---
 
-## Tampilan Index & Mode Focus (Sync Lyrics Offline)
+## Preview
 
-Dari halaman utama (**Index**) sampai layar penuh (**Focus Mode**), lirik tetap ikut jalan pas sama lagunya — dan tetap kebuka offline setelah sekali di-download.
-
-| Index View | Index + Sync Lyrics |
+| Index | Lyrics |
 | :---: | :---: |
 | ![VOX Index View](docs/screenshots/index-view.png) | ![VOX Index Sync Lyrics](docs/screenshots/index-lyrics.png) |
 
-### Focus Mode
-
-![VOX Focus Mode Sync Lyrics](docs/screenshots/focus-lyrics.png)
+![VOX Focus Mode](docs/screenshots/focus-lyrics.png)
 
 ---
 
-## 10 Tema Sesuai Mood Kamu
-
-Ganti vibe kapan aja langsung dari Settings — ini semua 10 tema yang udah ready di **VOX**:
+## Themes
 
 | Warm Light | Glacier Slate |
 | :---: | :---: |
@@ -69,17 +57,15 @@ Ganti vibe kapan aja langsung dari Settings — ini semua 10 tema yang udah read
 
 ---
 
-## Cara Install
+## Download
 
-1. Buka halaman [**Releases**](https://github.com/Kendriahmad/Vox-Music-Player/releases/latest) dan download **`VOX_1.0.0_x64-setup.exe`**.
-2. Jalanin installer-nya (kalau muncul SmartScreen, klik **More info → Run anyway**).
-3. Buka **VOX**, masukin lagu lokal kamu, dan langsung play.
+Grab **`VOX_1.0.0_x64-setup.exe`** from [**Releases**](https://github.com/Kendriahmad/Vox-Music-Player/releases/latest), run the installer, and press play.
 
 ---
 
 <div align="center">
 
-Dibuat oleh **Corvus Club**  
-Versi web beta lama tetap tersimpan di branch [`beta`](https://github.com/Kendriahmad/Vox-Music-Player/tree/beta) · [Release Beta Arsip](https://github.com/Kendriahmad/Vox-Music-Player/releases/tag/v0.1.0-beta)
+Made by **Corvus Club**  
+Older web beta is archived on branch [`beta`](https://github.com/Kendriahmad/Vox-Music-Player/tree/beta) · [v0.1.0-beta](https://github.com/Kendriahmad/Vox-Music-Player/releases/tag/v0.1.0-beta)
 
 </div>
