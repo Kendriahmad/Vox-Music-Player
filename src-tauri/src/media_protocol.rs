@@ -8,8 +8,14 @@ use tauri::http::{header, Method, Request, Response, StatusCode};
 
 const MAX_STREAM_CHUNK: u64 = 1024 * 1024; // 1 MiB cap for open-ended Range requests
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaSource {
+    LocalPath(PathBuf),
+    ContentUri { uri: String, ext_hint: String },
+}
+
 pub struct MediaRegistry {
-    audio_map: RwLock<HashMap<String, PathBuf>>,
+    audio_map: RwLock<HashMap<String, MediaSource>>,
     covers_dir: PathBuf,
 }
 
@@ -22,8 +28,16 @@ impl MediaRegistry {
     }
 
     pub fn register_audio(&self, id: String, path: PathBuf) {
+        self.register_audio_source(id, MediaSource::LocalPath(path));
+    }
+
+    pub fn register_content_uri(&self, id: String, uri: String, ext_hint: String) {
+        self.register_audio_source(id, MediaSource::ContentUri { uri, ext_hint });
+    }
+
+    pub fn register_audio_source(&self, id: String, source: MediaSource) {
         if let Ok(mut map) = self.audio_map.write() {
-            map.insert(id, path);
+            map.insert(id, source);
         }
     }
 
@@ -33,9 +47,17 @@ impl MediaRegistry {
         }
     }
 
-    pub fn resolve_audio(&self, id: &str) -> Option<PathBuf> {
+    pub fn resolve_audio_source(&self, id: &str) -> Option<MediaSource> {
         let map = self.audio_map.read().ok()?;
         map.get(id).cloned()
+    }
+
+    #[allow(dead_code)]
+    pub fn resolve_audio(&self, id: &str) -> Option<PathBuf> {
+        match self.resolve_audio_source(id)? {
+            MediaSource::LocalPath(path) => Some(path),
+            MediaSource::ContentUri { .. } => None,
+        }
     }
 
     pub fn resolve_cover(&self, filename: &str) -> Option<PathBuf> {
@@ -60,14 +82,8 @@ impl MediaRegistry {
     }
 }
 
-pub fn mime_type_for_path(path: &Path) -> &'static str {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-
-    match ext.as_str() {
+pub fn mime_type_for_ext(ext: &str) -> &'static str {
+    match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
         "mp3" => "audio/mpeg",
         "flac" => "audio/flac",
         "wav" => "audio/wav",
@@ -78,6 +94,11 @@ pub fn mime_type_for_path(path: &Path) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         _ => "application/octet-stream",
     }
+}
+
+pub fn mime_type_for_path(path: &Path) -> &'static str {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    mime_type_for_ext(ext)
 }
 
 pub fn parse_range(range_header: &str, file_size: u64, max_chunk: u64) -> Option<(u64, u64)> {
@@ -166,10 +187,14 @@ fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
         .unwrap_or_else(|_| Response::new(Vec::new()))
 }
 
-pub fn handle_voxmedia_request(
+pub fn handle_voxmedia_request_with_opener<F>(
     registry: Arc<MediaRegistry>,
     request: Request<Vec<u8>>,
-) -> Response<Vec<u8>> {
+    open_uri: F,
+) -> Response<Vec<u8>>
+where
+    F: Fn(&str) -> Option<File>,
+{
     let method = request.method().clone();
     if method == Method::OPTIONS {
         return empty_response(StatusCode::NO_CONTENT);
@@ -183,10 +208,22 @@ pub fn handle_voxmedia_request(
     let decoded_path = percent_decode(raw_path);
 
     if let Some(track_id) = decoded_path.strip_prefix("/audio/") {
-        let Some(file_path) = registry.resolve_audio(track_id) else {
+        let Some(source) = registry.resolve_audio_source(track_id) else {
             return empty_response(StatusCode::NOT_FOUND);
         };
-        return serve_audio_file(&file_path, &request, is_head);
+
+        let (file, mime) = match source {
+            MediaSource::LocalPath(file_path) => match File::open(&file_path) {
+                Ok(f) => (f, mime_type_for_path(&file_path)),
+                Err(_) => return empty_response(StatusCode::NOT_FOUND),
+            },
+            MediaSource::ContentUri { uri, ext_hint } => match open_uri(&uri) {
+                Some(f) => (f, mime_type_for_ext(&ext_hint)),
+                None => return empty_response(StatusCode::NOT_FOUND),
+            },
+        };
+
+        return serve_audio_file(file, mime, &request, is_head);
     }
 
     if let Some(cover_filename) = decoded_path.strip_prefix("/cover/") {
@@ -199,20 +236,24 @@ pub fn handle_voxmedia_request(
     empty_response(StatusCode::NOT_FOUND)
 }
 
+#[allow(dead_code)]
+pub fn handle_voxmedia_request(
+    registry: Arc<MediaRegistry>,
+    request: Request<Vec<u8>>,
+) -> Response<Vec<u8>> {
+    handle_voxmedia_request_with_opener(registry, request, |_| None)
+}
+
 fn serve_audio_file(
-    file_path: &Path,
+    mut file: File,
+    mime: &'static str,
     request: &Request<Vec<u8>>,
     is_head: bool,
 ) -> Response<Vec<u8>> {
-    let mut file = match File::open(file_path) {
-        Ok(f) => f,
-        Err(_) => return empty_response(StatusCode::NOT_FOUND),
-    };
     let file_size = match file.metadata() {
         Ok(m) => m.len(),
         Err(_) => return empty_response(StatusCode::INTERNAL_SERVER_ERROR),
     };
-    let mime = mime_type_for_path(file_path);
 
     if let Some(range_header) = request
         .headers()
@@ -303,6 +344,7 @@ fn serve_cover_file(file_path: &Path, is_head: bool) -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn parse_range_open_ended_caps_chunk() {
@@ -339,6 +381,8 @@ mod tests {
         assert_eq!(mime_type_for_path(Path::new("song.wav")), "audio/wav");
         assert_eq!(mime_type_for_path(Path::new("song.m4a")), "audio/mp4");
         assert_eq!(mime_type_for_path(Path::new("song.ogg")), "audio/ogg");
+        assert_eq!(mime_type_for_ext("flac"), "audio/flac");
+        assert_eq!(mime_type_for_ext(".MP3"), "audio/mpeg");
         assert_eq!(mime_type_for_path(Path::new("cover.png")), "image/png");
         assert_eq!(mime_type_for_path(Path::new("cover.webp")), "image/webp");
         assert_eq!(mime_type_for_path(Path::new("cover.jpeg")), "image/jpeg");
@@ -352,5 +396,55 @@ mod tests {
         assert!(registry.resolve_cover("sub\\cover.jpg").is_none());
         assert!(registry.resolve_cover("").is_none());
         assert!(registry.resolve_cover("bad\0name.jpg").is_none());
+    }
+
+    #[test]
+    fn streams_content_uri_with_range_via_opener() {
+        let temp_file = std::env::temp_dir().join("vox_content_uri_stream_test.mp3");
+        {
+            let mut f = File::create(&temp_file).expect("create temp file");
+            f.write_all(b"0123456789ABCDEF").expect("write test bytes");
+        }
+
+        let registry = Arc::new(MediaRegistry::new(std::env::temp_dir()));
+        registry.register_content_uri(
+            "nat-uri-1".to_string(),
+            "content://media/external/audio/media/42".to_string(),
+            "mp3".to_string(),
+        );
+
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("http://voxmedia.localhost/audio/nat-uri-1")
+            .header(header::RANGE, "bytes=4-9")
+            .body(Vec::new())
+            .expect("build request");
+
+        let response = handle_voxmedia_request_with_opener(registry, request, |uri| {
+            if uri == "content://media/external/audio/media/42" {
+                File::open(&temp_file).ok()
+            } else {
+                None
+            }
+        });
+
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("audio/mpeg")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok()),
+            Some("bytes 4-9/16")
+        );
+        assert_eq!(response.body().as_slice(), b"456789");
+
+        let _ = std::fs::remove_file(&temp_file);
     }
 }

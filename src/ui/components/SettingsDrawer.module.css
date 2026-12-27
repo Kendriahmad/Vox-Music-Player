@@ -413,3 +413,18 @@
     transform: translateX(0);
   }
 }
+
+@media (max-width: 768px) {
+  .drawer {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    width: 100vw;
+    max-width: 420px;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+  }
+}

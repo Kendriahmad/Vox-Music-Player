@@ -94,6 +94,7 @@ export class AudioEngine {
   private callbacks: AudioEngineCallbacks | null = null;
   private rafTimeTimer: number | null = null;
   private sleepInterval: number | null = null;
+  private lastMediaPosSync = 0;
 
   private state: PlayerState;
 
@@ -160,9 +161,49 @@ export class AudioEngine {
     this.audio = new Audio();
     this.audio.preload = 'metadata';
     this.audio.crossOrigin = 'anonymous';
+    this.audio.setAttribute('playsinline', '');
     this.audio.volume = initialVolume;
     this.audio.playbackRate = initialRate;
     this.bindAudioEvents();
+    this.bindVisibilityLifecycle();
+  }
+
+  private bindVisibilityLifecycle(): void {
+    if (typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', () => {
+      if (
+        document.visibilityState === 'visible' &&
+        this.state.isPlaying &&
+        this.audioCtx?.state === 'suspended'
+      ) {
+        void this.audioCtx.resume();
+      }
+    });
+  }
+
+  private syncMediaSessionPosition(force = false): void {
+    if (
+      typeof navigator === 'undefined' ||
+      !('mediaSession' in navigator) ||
+      typeof navigator.mediaSession.setPositionState !== 'function'
+    ) {
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - this.lastMediaPosSync < 1000) return;
+    const duration = this.state.duration > 0 ? this.state.duration : this.audio.duration;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const position = Math.max(0, Math.min(duration, this.audio.currentTime || 0));
+    const playbackRate =
+      Number.isFinite(this.state.playbackRate) && this.state.playbackRate > 0
+        ? this.state.playbackRate
+        : 1;
+    try {
+      navigator.mediaSession.setPositionState({ duration, playbackRate, position });
+      this.lastMediaPosSync = now;
+    } catch {
+      // Ignore platforms with strict MediaSession state validation
+    }
   }
 
   private persistPrefs(): void {
@@ -284,6 +325,7 @@ export class AudioEngine {
         duration: dur,
         isBuffering: false,
       });
+      this.syncMediaSessionPosition(true);
     });
 
     this.audio.addEventListener('waiting', () => {
@@ -296,11 +338,13 @@ export class AudioEngine {
 
     this.audio.addEventListener('play', () => {
       this.updateState({ isPlaying: true, playbackError: null });
+      this.syncMediaSessionPosition(true);
       this.startSmoothClock();
     });
 
     this.audio.addEventListener('pause', () => {
       this.updateState({ isPlaying: false });
+      this.syncMediaSessionPosition(true);
       this.stopSmoothClock();
     });
 
@@ -308,6 +352,7 @@ export class AudioEngine {
       if (!this.state.isPlaying) {
         this.updateState({ currentTime: this.audio.currentTime });
       }
+      this.syncMediaSessionPosition(false);
     });
 
     this.audio.addEventListener('ended', () => {
@@ -446,6 +491,7 @@ export class AudioEngine {
     if (Number.isFinite(clamped)) {
       this.audio.currentTime = clamped;
       this.updateState({ currentTime: clamped });
+      this.syncMediaSessionPosition(true);
     }
   }
 
@@ -519,6 +565,7 @@ export class AudioEngine {
     const clamped = Math.max(0.5, Math.min(2, rate));
     this.audio.playbackRate = clamped;
     this.updateState({ playbackRate: clamped });
+    this.syncMediaSessionPosition(true);
     this.persistPrefs();
   }
 

@@ -1,10 +1,10 @@
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::MimeType;
-use lofty::read_from_path;
+use lofty::read_from;
 use lofty::tag::Accessor;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,10 @@ pub struct NativeScanResult {
     pub skipped_count: usize,
 }
 
+pub fn is_content_uri(raw: &str) -> bool {
+    raw.starts_with("content://")
+}
+
 fn is_hidden_name(name: &str) -> bool {
     name.starts_with('.')
 }
@@ -58,19 +62,19 @@ fn is_supported_audio(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn detect_format_label(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("flac") => "FLAC",
-        Some("wav") => "WAV",
-        Some("m4a") => "M4A",
-        Some("ogg") => "OGG",
+fn detect_format_label_from_ext(ext: &str) -> &'static str {
+    match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "flac" => "FLAC",
+        "wav" => "WAV",
+        "m4a" => "M4A",
+        "ogg" => "OGG",
         _ => "MP3",
     }
+}
+
+fn detect_format_label(path: &Path) -> &'static str {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    detect_format_label_from_ext(ext)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -202,26 +206,24 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn parse_single_audio_file(
-    path: &Path,
+#[allow(clippy::too_many_arguments)]
+fn parse_audio_from_file(
+    file: &mut File,
+    file_path_str: String,
+    canonical_seed: &str,
+    original_filename: String,
+    folder_hint: Option<String>,
+    file_size: u64,
+    format_hint: Option<&str>,
     covers_dir: &Path,
     imported_at: u64,
 ) -> Option<NativeScannedTrack> {
-    let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let file_path_str = path.to_string_lossy().into_owned();
-    let original_filename = path.file_name()?.to_string_lossy().into_owned();
-    let folder_hint = path
-        .parent()
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty());
+    let format = format_hint
+        .map(detect_format_label_from_ext)
+        .unwrap_or_else(|| detect_format_label(Path::new(&original_filename)))
+        .to_string();
 
-    let metadata = fs::metadata(path).ok()?;
-    let file_size = metadata.len();
-    let format = detect_format_label(path).to_string();
-
-    let id_hash = sha256_hex(canonical.to_string_lossy().as_bytes());
+    let id_hash = sha256_hex(canonical_seed.as_bytes());
     let id = format!("nat-{}", &id_hash[..20]);
     let fingerprint = format!("{}::{}", original_filename.to_lowercase(), file_size);
 
@@ -235,7 +237,7 @@ fn parse_single_audio_file(
     let mut bitrate_kbps: Option<u32> = None;
     let mut cover_filename: Option<String> = None;
 
-    if let Ok(tagged) = read_from_path(path) {
+    if let Ok(tagged) = read_from(file) {
         let props = tagged.properties();
         duration_sec = props.duration().as_secs_f64();
         bit_depth = props.bit_depth();
@@ -297,15 +299,87 @@ fn parse_single_audio_file(
     })
 }
 
-pub fn scan_paths(
+fn parse_single_audio_file(
+    path: &Path,
+    covers_dir: &Path,
+    imported_at: u64,
+) -> Option<NativeScannedTrack> {
+    let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let file_path_str = path.to_string_lossy().into_owned();
+    let original_filename = path.file_name()?.to_string_lossy().into_owned();
+    let folder_hint = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty());
+
+    let mut file = File::open(path).ok()?;
+    let file_size = file.metadata().ok()?.len();
+    let format = detect_format_label(path);
+
+    parse_audio_from_file(
+        &mut file,
+        file_path_str,
+        &canonical.to_string_lossy(),
+        original_filename,
+        folder_hint,
+        file_size,
+        Some(format),
+        covers_dir,
+        imported_at,
+    )
+}
+
+pub fn default_device_music_dirs(app_audio_dir: Option<PathBuf>) -> Vec<String> {
+    let mut dirs: Vec<String> = Vec::new();
+
+    #[cfg(target_os = "android")]
+    {
+        for candidate in [
+            "/storage/emulated/0/Music",
+            "/storage/emulated/0/Download",
+            "/storage/emulated/0/Audiobooks",
+            "/storage/emulated/0/Podcasts",
+        ] {
+            let p = PathBuf::from(candidate);
+            if p.is_dir() {
+                dirs.push(candidate.to_string());
+            }
+        }
+    }
+
+    if let Some(audio_dir) = app_audio_dir {
+        if audio_dir.is_dir() {
+            let raw = audio_dir.to_string_lossy().into_owned();
+            if !dirs.contains(&raw) {
+                dirs.push(raw);
+            }
+        }
+    }
+
+    dirs
+}
+
+pub fn scan_paths_with_uri_opener<F>(
     raw_paths: &[String],
     covers_dir: &Path,
     registry: &MediaRegistry,
-) -> NativeScanResult {
+    open_uri: F,
+) -> NativeScanResult
+where
+    F: Fn(&str) -> Option<(File, String, Option<String>)> + Sync,
+{
     let mut audio_files: Vec<PathBuf> = Vec::new();
+    let mut content_uris: Vec<String> = Vec::new();
     let mut skipped_count: usize = 0;
 
     for raw in raw_paths {
+        if is_content_uri(raw) {
+            content_uris.push(raw.clone());
+            continue;
+        }
+
         let p = PathBuf::from(raw);
         if !p.exists() {
             skipped_count += 1;
@@ -348,21 +422,77 @@ pub fn scan_paths(
 
     audio_files.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
     audio_files.dedup();
+    content_uris.sort();
+    content_uris.dedup();
 
     let imported_at = now_epoch_ms();
-    let tracks: Vec<NativeScannedTrack> = audio_files
+    let mut tracks: Vec<NativeScannedTrack> = audio_files
         .par_iter()
         .filter_map(|p| parse_single_audio_file(p, covers_dir, imported_at))
         .collect();
 
+    for uri in content_uris {
+        let Some((mut file, filename, folder_hint)) = open_uri(&uri) else {
+            skipped_count += 1;
+            continue;
+        };
+        if !is_supported_audio(Path::new(&filename)) {
+            skipped_count += 1;
+            continue;
+        }
+        let file_size = match file.metadata() {
+            Ok(m) => m.len(),
+            Err(_) => {
+                skipped_count += 1;
+                continue;
+            }
+        };
+        let ext = Path::new(&filename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("mp3")
+            .to_string();
+        if let Some(track) = parse_audio_from_file(
+            &mut file,
+            uri.clone(),
+            &uri,
+            filename,
+            folder_hint,
+            file_size,
+            Some(&ext),
+            covers_dir,
+            imported_at,
+        ) {
+            registry.register_content_uri(
+                track.id.clone(),
+                uri,
+                track.format.to_ascii_lowercase(),
+            );
+            tracks.push(track);
+        } else {
+            skipped_count += 1;
+        }
+    }
+
     for track in &tracks {
-        registry.register_audio(track.id.clone(), PathBuf::from(&track.file_path));
+        if !is_content_uri(&track.file_path) {
+            registry.register_audio(track.id.clone(), PathBuf::from(&track.file_path));
+        }
     }
 
     NativeScanResult {
         tracks,
         skipped_count,
     }
+}
+
+#[allow(dead_code)]
+pub fn scan_paths(
+    raw_paths: &[String],
+    covers_dir: &Path,
+    registry: &MediaRegistry,
+) -> NativeScanResult {
+    scan_paths_with_uri_opener(raw_paths, covers_dir, registry, |_| None)
 }
 
 #[cfg(test)]
@@ -399,6 +529,41 @@ mod tests {
         assert!(track.spec_label.starts_with("MP3"));
         assert_eq!(track.waveform_peaks.len(), 68);
         assert!(track.waveform_peaks.iter().all(|&p| (0.15..=0.95).contains(&p)));
+        assert_eq!(registry.audio_count(), 1);
+
+        let _ = fs::remove_dir_all(&covers_dir);
+    }
+
+    #[test]
+    fn scans_content_uri_via_custom_opener() {
+        let sample_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("src")
+            .join("assets")
+            .join("sfx")
+            .join("analog-swell.mp3");
+        let uri = "content://media/external/audio/media/99".to_string();
+        let covers_dir = std::env::temp_dir().join("vox_scanner_uri_test_covers");
+        let registry = MediaRegistry::new(covers_dir.clone());
+
+        let result = scan_paths_with_uri_opener(
+            std::slice::from_ref(&uri),
+            &covers_dir,
+            &registry,
+            |req_uri| {
+                if req_uri == uri {
+                    let file = File::open(&sample_path).ok()?;
+                    Some((file, "analog-swell.mp3".to_string(), Some("Music".to_string())))
+                } else {
+                    None
+                }
+            },
+        );
+
+        assert_eq!(result.tracks.len(), 1);
+        assert_eq!(result.skipped_count, 0);
+        assert_eq!(result.tracks[0].file_path, uri);
+        assert_eq!(result.tracks[0].format, "MP3");
         assert_eq!(registry.audio_count(), 1);
 
         let _ = fs::remove_dir_all(&covers_dir);

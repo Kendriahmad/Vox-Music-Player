@@ -1,0 +1,153 @@
+name: VOX Mobile Build (Android & iOS Check)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'index.html'
+      - '.github/workflows/mobile-build.yml'
+
+jobs:
+  android-build:
+    name: Build Android Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK & build-tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Setup Rust stable with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Rust cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies & build frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Initialize Tauri Android project
+        run: |
+          if [ ! -d "src-tauri/gen/android" ]; then
+            npx tauri android init --ci
+          fi
+
+      - name: Patch AndroidManifest.xml & network_security_config.xml
+        run: |
+          mkdir -p src-tauri/gen/android/app/src/main/res/xml
+          cat << 'EOF' > src-tauri/gen/android/app/src/main/res/xml/network_security_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <network-security-config>
+            <domain-config cleartextTrafficPermitted="true">
+              <domain includeSubdomains="false">voxmedia.localhost</domain>
+              <domain includeSubdomains="false">tauri.localhost</domain>
+              <domain includeSubdomains="false">localhost</domain>
+              <domain includeSubdomains="false">127.0.0.1</domain>
+            </domain-config>
+          </network-security-config>
+          EOF
+
+          python3 - << 'PY'
+          from pathlib import Path
+          manifest_path = Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+          text = manifest_path.read_text(encoding="utf-8")
+          perms = [
+              '<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
+              '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+          ]
+          for perm in perms:
+              if perm not in text:
+                  text = text.replace("<application", f"    {perm}\n    <application", 1)
+          if 'android:networkSecurityConfig=' not in text:
+              text = text.replace(
+                  "<application",
+                  '<application android:networkSecurityConfig="@xml/network_security_config"',
+                  1,
+              )
+          manifest_path.write_text(text, encoding="utf-8")
+          PY
+
+      - name: Build Android Debug APK
+        run: npx tauri android build --apk --debug --target aarch64
+
+      - name: Upload Android Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vox-android-arm64-debug-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Upload ARM64 APK fallback
+        uses: actions/upload-artifact@v4
+        with:
+          name: vox-android-arm64-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/arm64/debug/*.apk
+          if-no-files-found: warn
+
+  ios-readiness:
+    name: Check iOS Rust Compile Readiness
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Rust stable with iOS simulator target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - name: Cache Rust cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies & build frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Initialize Tauri iOS project
+        run: |
+          if [ ! -d "src-tauri/gen/apple" ]; then
+            npx tauri ios init --ci
+          fi
+
+      - name: Cargo check iOS simulator target
+        run: cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim

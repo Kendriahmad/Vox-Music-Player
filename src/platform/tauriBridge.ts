@@ -83,6 +83,7 @@ export interface AppDiagnostics {
 }
 
 export type TrayAction = 'toggle-play' | 'next' | 'prev';
+export type PlatformKind = 'desktop' | 'android' | 'ios' | 'web';
 
 const SUPPORTED_EXTENSIONS = new Set(['.mp3', '.wav', '.flac', '.m4a', '.ogg']);
 const SUPPORTED_DIALOG_EXTS = ['mp3', 'flac', 'wav', 'm4a', 'ogg'];
@@ -117,14 +118,44 @@ export function isTauriRuntime(): boolean {
   return getTauriInternals() !== null;
 }
 
-function isWindowsHost(): boolean {
+export function getPlatformKind(): PlatformKind {
+  if (!isTauriRuntime()) return 'web';
+  if (typeof navigator === 'undefined') return 'desktop';
+  const ua = navigator.userAgent.toLowerCase();
+  if (ua.includes('android')) return 'android';
+  if (
+    ua.includes('iphone') ||
+    ua.includes('ipad') ||
+    ua.includes('ipod') ||
+    (ua.includes('macintosh') && navigator.maxTouchPoints > 1)
+  ) {
+    return 'ios';
+  }
+  return 'desktop';
+}
+
+export function isMobileRuntime(): boolean {
+  const kind = getPlatformKind();
+  return kind === 'android' || kind === 'ios';
+}
+
+export function isAndroidRuntime(): boolean {
+  return getPlatformKind() === 'android';
+}
+
+export function isIosRuntime(): boolean {
+  return getPlatformKind() === 'ios';
+}
+
+function usesHttpCustomScheme(): boolean {
   if (typeof navigator === 'undefined') return true;
   const ua = navigator.userAgent.toLowerCase();
-  return ua.includes('windows');
+  // Tauri v2 maps custom URI schemes to http://<scheme>.localhost on BOTH Windows and Android
+  return ua.includes('windows') || ua.includes('android');
 }
 
 function voxMediaOrigin(): string {
-  return isWindowsHost() ? 'http://voxmedia.localhost' : 'voxmedia://localhost';
+  return usesHttpCustomScheme() ? 'http://voxmedia.localhost' : 'voxmedia://localhost';
 }
 
 export function buildVoxMediaAudioUrl(trackId: string): string {
@@ -173,6 +204,10 @@ export async function scanNativeAudioPaths(paths: readonly string[]): Promise<Na
   return invoke<NativeScanResult>('scan_audio_paths', { paths: [...paths] });
 }
 
+export async function scanDeviceMusicLibrary(): Promise<NativeScanResult> {
+  return invoke<NativeScanResult>('scan_device_music');
+}
+
 export async function loadNativeLibrary(): Promise<NativeLibrarySnapshot | null> {
   if (!isTauriRuntime()) return null;
   return invoke<NativeLibrarySnapshot>('load_native_library');
@@ -198,7 +233,7 @@ export async function removeNativeTrack(trackId: string): Promise<void> {
 }
 
 export async function takeStartupPaths(): Promise<readonly string[]> {
-  if (!isTauriRuntime()) return [];
+  if (!isTauriRuntime() || isMobileRuntime()) return [];
   try {
     return await invoke<string[]>('take_startup_paths');
   } catch {
@@ -216,7 +251,7 @@ export async function getAppDiagnostics(): Promise<AppDiagnostics | null> {
 }
 
 export async function minimizeAppWindow(): Promise<boolean> {
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() && !isMobileRuntime()) {
     await getCurrentWindow().minimize();
     return true;
   }
@@ -224,11 +259,11 @@ export async function minimizeAppWindow(): Promise<boolean> {
 }
 
 export async function toggleMaximizeAppWindow(): Promise<boolean> {
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() && !isMobileRuntime()) {
     await getCurrentWindow().toggleMaximize();
     return true;
   }
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && !isMobileRuntime()) {
     if (!document.fullscreenElement) {
       await document.documentElement.requestFullscreen().catch(() => undefined);
     } else {
@@ -240,7 +275,7 @@ export async function toggleMaximizeAppWindow(): Promise<boolean> {
 }
 
 export async function closeAppWindow(): Promise<boolean> {
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() && !isMobileRuntime()) {
     await getCurrentWindow().close();
     return true;
   }
@@ -248,7 +283,7 @@ export async function closeAppWindow(): Promise<boolean> {
 }
 
 export async function isAppWindowMaximized(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!isTauriRuntime() || isMobileRuntime()) return false;
   try {
     return await getCurrentWindow().isMaximized();
   } catch {
@@ -259,7 +294,7 @@ export async function isAppWindowMaximized(): Promise<boolean> {
 export async function subscribeWindowMaximized(
   onChange: (isMaximized: boolean) => void
 ): Promise<UnlistenFn | null> {
-  if (!isTauriRuntime()) return null;
+  if (!isTauriRuntime() || isMobileRuntime()) return null;
   const win = getCurrentWindow();
   return win.onResized(() => {
     void win
@@ -273,7 +308,7 @@ export async function setAppWindowTitle(title: string): Promise<void> {
   if (typeof document !== 'undefined') {
     document.title = title;
   }
-  if (!isTauriRuntime()) return;
+  if (!isTauriRuntime() || isMobileRuntime()) return;
   try {
     await getCurrentWindow().setTitle(title);
   } catch {
@@ -290,7 +325,7 @@ export interface NativeDragDropCallbacks {
 export async function subscribeNativeDragDrop(
   callbacks: NativeDragDropCallbacks
 ): Promise<UnlistenFn | null> {
-  if (!isTauriRuntime()) return null;
+  if (!isTauriRuntime() || isMobileRuntime()) return null;
   return getCurrentWebview().onDragDropEvent((event) => {
     const payload = event.payload;
     if (payload.type === 'enter' || payload.type === 'over') {
@@ -309,7 +344,7 @@ export async function subscribeNativeDragDrop(
 export async function subscribeTrayAction(
   onAction: (action: TrayAction) => void
 ): Promise<UnlistenFn | null> {
-  if (!isTauriRuntime()) return null;
+  if (!isTauriRuntime() || isMobileRuntime()) return null;
   return listen<string>('vox://tray-action', (event) => {
     const val = event.payload;
     if (val === 'toggle-play' || val === 'next' || val === 'prev') {
@@ -321,7 +356,7 @@ export async function subscribeTrayAction(
 export async function subscribeSingleInstancePaths(
   onPaths: (paths: readonly string[]) => void
 ): Promise<UnlistenFn | null> {
-  if (!isTauriRuntime()) return null;
+  if (!isTauriRuntime() || isMobileRuntime()) return null;
   return listen<string[]>('vox://open-paths', (event) => {
     if (Array.isArray(event.payload) && event.payload.length > 0) {
       onPaths(event.payload);

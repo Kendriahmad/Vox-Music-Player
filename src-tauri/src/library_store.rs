@@ -66,6 +66,14 @@ pub fn load_snapshot(
         .map_err(|e| format!("Failed to parse native library store: {e}"))?;
 
     snapshot.tracks.retain(|track| {
+        if track.file_path.starts_with("content://") {
+            registry.register_content_uri(
+                track.id.clone(),
+                track.file_path.clone(),
+                track.format.to_ascii_lowercase(),
+            );
+            return true;
+        }
         let p = PathBuf::from(&track.file_path);
         if p.is_file() {
             registry.register_audio(track.id.clone(), p);
@@ -182,6 +190,45 @@ mod tests {
         let loaded2 = load_snapshot(&dir, &registry2).expect("load missing");
         assert!(loaded2.tracks.is_empty());
         assert_eq!(registry2.audio_count(), 0);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn content_uri_tracks_survive_load_snapshot() {
+        let dir = unique_temp_dir("content_uri");
+        let uri = "content://media/external/audio/media/777".to_string();
+        let snapshot = NativeLibrarySnapshot {
+            tracks: vec![NativeTrackRecord {
+                id: "nat-uri-777".to_string(),
+                file_path: uri.clone(),
+                fingerprint: "track.flac::1234".to_string(),
+                original_filename: "track.flac".to_string(),
+                title: "Mobile Track".to_string(),
+                artist: "Artist".to_string(),
+                album: "Album".to_string(),
+                duration: 210.0,
+                format: "FLAC".to_string(),
+                spec_label: "FLAC · 16-bit · 44.1 kHz".to_string(),
+                cover_filename: None,
+                cover_data_url: None,
+                has_embedded_cover: false,
+                track_number: Some(1),
+                file_size: 1234,
+                waveform_peaks: vec![0.4, 0.7],
+                imported_at: 100,
+            }],
+            playlists: Vec::new(),
+            favorite_ids: Vec::new(),
+            updated_at: 100,
+        };
+
+        save_snapshot(&dir, &snapshot).expect("save content uri snapshot");
+        let registry = MediaRegistry::new(dir.join("covers"));
+        let loaded = load_snapshot(&dir, &registry).expect("load content uri snapshot");
+        assert_eq!(loaded.tracks.len(), 1);
+        assert_eq!(loaded.tracks[0].file_path, uri);
+        assert_eq!(registry.audio_count(), 1);
 
         let _ = fs::remove_dir_all(&dir);
     }

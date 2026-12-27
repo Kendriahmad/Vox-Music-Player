@@ -14,6 +14,7 @@ import { playInkSpillSfx } from './audio/UiSfx';
 import {
   extractAudioFilesFromDataTransfer,
   extractAudioFilesFromFileList,
+  isMobileRuntime,
   isTauriRuntime,
   openNativeAudioFileDialog,
   openNativeAudioFolderDialog,
@@ -192,7 +193,7 @@ export const App: React.FC = () => {
 
   // Wire native Tauri desktop integrations: OS drag-and-drop, tray controls, single-instance paths
   useEffect(() => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime() || isMobileRuntime()) return;
     let active = true;
     const unlisteners: Array<() => void> = [];
 
@@ -763,6 +764,7 @@ export const App: React.FC = () => {
           onSearchChange={(q) => sharedPlaylistStore.setSearchQuery(q)}
           onOpenFiles={openFilesForCollection}
           onOpenFolder={openFolderForCollection}
+          onScanDeviceMusic={() => void sharedPlaylistStore.scanDeviceMusic(selectedCollection)}
         />
       </main>
 

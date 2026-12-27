@@ -9,6 +9,13 @@ dist-ssr/
 # Tauri / Rust build artifacts
 src-tauri/target/
 
+# Mobile build caches (keep manifests, configs, and custom plugins tracked)
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/apple/build/
+
 # Reference, prototypes & internal dev helpers
 Reff/
 *prototype*

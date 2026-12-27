@@ -9,7 +9,12 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build",
+    "android:build:apk": "tauri android build --apk",
+    "ios:init": "tauri ios init"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

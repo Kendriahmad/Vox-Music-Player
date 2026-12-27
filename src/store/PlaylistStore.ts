@@ -7,9 +7,11 @@ import {
   loadNativeLibrary,
   removeNativeTrack,
   saveNativeLibrary,
+  scanDeviceMusicLibrary,
   scanNativeAudioPaths,
   type IngestedFileEntry,
   type NativeLibrarySnapshot,
+  type NativeScanResult,
   type NativeTrackRecord,
 } from '../platform/tauriBridge';
 import type { ArtistInfoService } from '../services/ArtistInfoService';
@@ -1459,19 +1461,55 @@ export class PlaylistStore {
 
     this.updateState({ isIngesting: true });
 
-    let scannedTracks: readonly import('../platform/tauriBridge').NativeScannedTrack[] = [];
-    let skippedCount = 0;
-
+    let scanResult: NativeScanResult;
     try {
-      const scanResult = await scanNativeAudioPaths(paths);
-      scannedTracks = scanResult.tracks;
-      skippedCount = scanResult.skippedCount;
+      scanResult = await scanNativeAudioPaths(paths);
     } catch (err) {
       this.updateState({ isIngesting: false });
       const msg = err instanceof Error ? err.message : 'Failed to scan selected audio paths';
       this.postNotice('error', msg);
       return;
     }
+
+    await this.applyNativeScanResult(scanResult, targetCollectionId);
+  }
+
+  public async scanDeviceMusic(targetCollectionId = 'all'): Promise<void> {
+    if (!isTauriRuntime()) {
+      this.postNotice(
+        'neutral',
+        'Device music auto-scan requires the native mobile/desktop app — use Files or Folder in browser preview',
+        3600
+      );
+      return;
+    }
+
+    this.updateState({ isIngesting: true });
+
+    let scanResult: NativeScanResult;
+    try {
+      scanResult = await scanDeviceMusicLibrary();
+    } catch (err) {
+      this.updateState({ isIngesting: false });
+      const msg = err instanceof Error ? err.message : 'Failed to scan device music folders';
+      this.postNotice('error', msg);
+      return;
+    }
+
+    await this.applyNativeScanResult(
+      scanResult,
+      targetCollectionId,
+      'No supported audio files found in device music folders (use Files to pick manually)'
+    );
+  }
+
+  private async applyNativeScanResult(
+    scanResult: NativeScanResult,
+    targetCollectionId?: string,
+    emptyNotice?: string
+  ): Promise<void> {
+    const scannedTracks = scanResult.tracks;
+    const skippedCount = scanResult.skippedCount;
 
     if (scannedTracks.length === 0) {
       this.updateState({ isIngesting: false });
@@ -1480,6 +1518,8 @@ export class PlaylistStore {
           'amber',
           `Skipped ${skippedCount} unsupported ${skippedCount === 1 ? 'file' : 'files'} (FLAC, WAV, MP3, M4A, OGG)`
         );
+      } else if (emptyNotice) {
+        this.postNotice('neutral', emptyNotice, 3800);
       }
       return;
     }

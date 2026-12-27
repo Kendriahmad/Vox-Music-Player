@@ -52,14 +52,14 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
     let phase = 0;
     let smoothEnergy = 0;
     let smoothBass = 0;
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let dpr = Math.min(window.innerWidth <= 768 ? 1.5 : 2, window.devicePixelRatio || 1);
 
     const specBars = 48;
     const smoothSpec = new Float32Array(specBars);
     const peakHold = new Float32Array(specBars);
 
     const resize = (): void => {
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(window.innerWidth <= 768 ? 1.5 : 2, window.devicePixelRatio || 1);
       const rect = canvas.getBoundingClientRect();
       const targetW = Math.max(1, Math.floor(rect.width * dpr));
       const targetH = Math.max(1, Math.floor(rect.height * dpr));
@@ -323,12 +323,12 @@ export const RadialHaloCanvas: React.FC<RadialHaloCanvasProps> = ({
     if (!ctx) return;
 
     let rafId = 0;
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let dpr = Math.min(window.innerWidth <= 768 ? 1.5 : 2, window.devicePixelRatio || 1);
     const spokeCount = 64;
     const smoothed = new Float32Array(spokeCount);
 
     const resize = (): void => {
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(window.innerWidth <= 768 ? 1.5 : 2, window.devicePixelRatio || 1);
       const rect = canvas.getBoundingClientRect();
       const targetW = Math.max(1, Math.floor(rect.width * dpr));
       const targetH = Math.max(1, Math.floor(rect.height * dpr));

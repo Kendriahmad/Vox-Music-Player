@@ -396,6 +396,8 @@
   position: relative;
   height: 44px;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
 }
 
 .hoverTimePill {
@@ -3061,5 +3063,274 @@
 @media (max-width: 1020px) {
   .brObservatoryFrame {
     height: 184px;
+  }
+}
+
+/* =====================================================================
+   MOBILE APP SHELL (<= 768px) — Android & iOS Touch-First Layout
+   Preserves all 10 themes and leaves desktop (> 768px) 100% untouched.
+   ===================================================================== */
+.mobileChrome {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .shell {
+    height: 100dvh;
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
+
+  .topBar {
+    height: calc(50px + var(--safe-top));
+    min-height: calc(50px + var(--safe-top));
+    padding: var(--safe-top) 12px 0 16px;
+    gap: 8px;
+  }
+
+  .topDivider,
+  .sysSpec,
+  .folderImportBtn {
+    display: none;
+  }
+
+  .importBtn {
+    height: 34px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+
+  .headerIconBtn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .noticePill {
+    max-width: 180px;
+    font-size: 11px;
+    padding: 0 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .deckColumn {
+    display: none;
+  }
+
+  .indexHeader {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+
+  .modeTabs {
+    display: none;
+  }
+
+  .indexTools {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .searchWrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .searchInput {
+    width: 100%;
+  }
+
+  .collectionBar {
+    padding-inline: 14px;
+  }
+
+  .tableHead {
+    display: none;
+  }
+
+  .rowMainBtn {
+    min-height: 50px;
+    padding-block: 6px;
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .trackRow {
+    padding-inline: 12px;
+  }
+
+  .colAlbum,
+  .rowAlbum {
+    display: none;
+  }
+
+  .rowActions {
+    gap: 2px;
+  }
+
+  .mobileChrome {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    background-color: var(--bg-card);
+    border-top: 1px solid var(--hairline-strong);
+    z-index: 40;
+  }
+
+  .miniPlayer {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px 8px 14px;
+    border-bottom: 1px solid var(--hairline);
+    min-height: 58px;
+  }
+
+  .miniProgressTrack {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background-color: var(--hairline);
+  }
+
+  .miniProgressFill {
+    height: 100%;
+    background-color: var(--accent);
+    transition: width 120ms linear;
+  }
+
+  .miniOpenBtn {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+  }
+
+  .miniCover {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-xs);
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .miniMeta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .miniTitle {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .miniArtist {
+    font-size: 11px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .miniActions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .miniPlayBtn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background-color: var(--btn-play-bg);
+    color: var(--btn-play-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .miniNextBtn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mobileBottomNav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 6px 4px max(8px, var(--safe-bottom));
+    background-color: var(--bg-page);
+  }
+
+  .mobileNavBtn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 44px;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--ink-muted);
+    border-radius: var(--radius-xs);
+  }
+
+  .mobileNavBtnActive {
+    color: var(--accent);
+  }
+
+  /* Full-screen Now Playing Sheet on Mobile */
+  .focusWorkspace {
+    padding: calc(58px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .focusExitBtn {
+    top: calc(12px + var(--safe-top));
+    left: 14px;
+  }
+
+  .focusGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    align-items: stretch;
+  }
+
+  .focusLeft {
+    max-width: 360px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .focusLyricsArea {
+    min-height: 280px;
+  }
+
+  .waveformWrap {
+    height: 52px;
   }
 }

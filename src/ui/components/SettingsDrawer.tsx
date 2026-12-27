@@ -10,6 +10,7 @@ import {
   Disc3,
   Frame,
   Radio,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Volume2,
@@ -17,6 +18,7 @@ import {
   Waves,
   X,
 } from 'lucide-react';
+import { isTauriRuntime } from '../../platform/tauriBridge';
 import { THEME_LIST } from '../../styles/themes';
 import type {
   AudioVisualizerStyle,
@@ -40,6 +42,7 @@ interface SettingsDrawerProps {
   readonly onChangeMediaVisualizer: (style: MediaVisualizerStyle) => void;
   readonly onChangeIntroPrefs: (patch: Partial<IntroPreferences>) => void;
   readonly onReplayIntro: () => void;
+  readonly onScanDeviceMusic?: () => void;
   readonly onClose: () => void;
 }
 
@@ -188,6 +191,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onChangeMediaVisualizer,
   onChangeIntroPrefs,
   onReplayIntro,
+  onScanDeviceMusic,
   onClose,
 }) => {
   const drawerRef = useRef<HTMLElement>(null);
@@ -425,6 +429,19 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {offlineSavedLocalCount}{' '}
               {offlineSavedLocalCount === 1 ? 'local track' : 'local tracks'}
             </p>
+            {onScanDeviceMusic && isTauriRuntime() && (
+              <button
+                type="button"
+                className={styles.replayBtn}
+                onClick={() => {
+                  onClose();
+                  onScanDeviceMusic();
+                }}
+              >
+                <RefreshCw size={14} strokeWidth={1.5} />
+                <span>Scan device music</span>
+              </button>
+            )}
           </div>
         </section>
       </div>

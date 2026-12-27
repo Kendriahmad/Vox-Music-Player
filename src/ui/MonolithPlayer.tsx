@@ -11,12 +11,15 @@ import {
   ImagePlus,
   Keyboard,
   ListEnd,
+  ListMusic,
   Maximize2,
+  Mic2,
   Minimize2,
   Pause,
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Repeat,
   Repeat1,
   Search,
@@ -29,6 +32,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Disc3,
 } from 'lucide-react';
 import branchHorizUrl from '../assets/crimson-bloom/branch_horiz.png';
 import deckRedouteUrl from '../assets/crimson-bloom/deck_redoute.png';
@@ -37,6 +41,7 @@ import gardenXeroxUrl from '../assets/crimson-bloom/garden_xerox.jpg';
 import roseCutoutChalkUrl from '../assets/crimson-bloom/rose_cutout_chalk.png';
 import type { AudioEngine } from '../audio/AudioEngine';
 import { playTabSwitchSfx } from '../audio/UiSfx';
+import { isMobileRuntime } from '../platform/tauriBridge';
 import type { CollectionFilter } from '../store/PlaylistStore';
 import { isDarkTheme, THEME_META_MAP } from '../styles/themes';
 import type {
@@ -145,6 +150,7 @@ export interface MonolithPlayerProps {
   readonly onSearchChange: (query: string) => void;
   readonly onOpenFiles: (targetCollectionId?: string) => void;
   readonly onOpenFolder: (targetCollectionId?: string) => void;
+  readonly onScanDeviceMusic: () => void;
 }
 
 const SORT_LABELS: Record<TrackSortKey, string> = {
@@ -225,6 +231,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   onSearchChange,
   onOpenFiles,
   onOpenFolder,
+  onScanDeviceMusic,
 }) => {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('tracks');
   const [tabDirection, setTabDirection] = useState<'forward' | 'backward'>('forward');
@@ -284,11 +291,49 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
+  const isMobileApp = isMobileRuntime();
+  const [isCompactMobile, setIsCompactMobile] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return isMobileApp;
+    return isMobileApp || window.matchMedia('(max-width: 768px)').matches;
+  });
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const eqAnchorRef = useRef<HTMLDivElement>(null);
   const playlistCoverInputRef = useRef<HTMLInputElement>(null);
   const pendingCoverPlaylistIdRef = useRef<string | null>(null);
+  const isWaveformDraggingRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 768px)');
+    const sync = (): void => {
+      setIsCompactMobile(isMobileApp || mq.matches);
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [isMobileApp]);
+
+  // Handle Android / mobile back button cleanly for Focus sheet & Settings drawer
+  useEffect(() => {
+    if (!isCompactMobile || typeof window === 'undefined') return;
+    if (!focusMode && !settingsOpen && !eqOpen) return;
+
+    const stateTag = focusMode ? 'vox-focus' : settingsOpen ? 'vox-settings' : 'vox-eq';
+    window.history.pushState({ voxOverlay: stateTag }, '');
+
+    const onPopState = (): void => {
+      if (eqOpen) {
+        setEqOpen(false);
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (focusMode) {
+        setFocusMode(false);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isCompactMobile, focusMode, settingsOpen, eqOpen]);
 
   useEffect(() => {
     setArtistExpanded(false);
@@ -479,14 +524,46 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
     [displayedTracks]
   );
 
-  const handleWaveformPointer = (e: React.MouseEvent<HTMLDivElement>): number => {
+  const handleWaveformPointer = (e: React.PointerEvent<HTMLDivElement>): number => {
     const rect = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
   };
 
-  const handleWaveformClick = (e: React.MouseEvent<HTMLDivElement>): void => {
+  const handleWaveformPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (player.duration <= 0) return;
-    onSeek(handleWaveformPointer(e) * player.duration);
+    isWaveformDraggingRef.current = true;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors on synthetic events
+    }
+    const ratio = handleWaveformPointer(e);
+    setHoverRatio(ratio);
+    onSeek(ratio * player.duration);
+  };
+
+  const handleWaveformPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const ratio = handleWaveformPointer(e);
+    setHoverRatio(ratio);
+    if (isWaveformDraggingRef.current && player.duration > 0) {
+      onSeek(ratio * player.duration);
+    }
+  };
+
+  const handleWaveformPointerEnd = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (isWaveformDraggingRef.current) {
+      isWaveformDraggingRef.current = false;
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+    }
+    if (e.pointerType === 'touch') {
+      setHoverRatio(null);
+    }
   };
 
   const handleCreatePlaylistSubmit = (e: React.FormEvent): void => {
@@ -559,10 +636,14 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
       <div className={styles.waveformSection}>
         <div
           className={styles.waveformWrap}
-          onClick={handleWaveformClick}
-          onMouseMove={(e) => setHoverRatio(handleWaveformPointer(e))}
-          onMouseLeave={() => setHoverRatio(null)}
-          title="Click anywhere along the visualizer to seek"
+          onPointerDown={handleWaveformPointerDown}
+          onPointerMove={handleWaveformPointerMove}
+          onPointerUp={handleWaveformPointerEnd}
+          onPointerCancel={handleWaveformPointerEnd}
+          onPointerLeave={() => {
+            if (!isWaveformDraggingRef.current) setHoverRatio(null);
+          }}
+          title="Tap or drag anywhere along the visualizer to seek"
         >
           {hoverTimeSec !== null && hoverRatio !== null && (
             <span
@@ -641,8 +722,14 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
       )}
 
       {/* Single Integrated Frameless Top Bar */}
-      <header className={styles.topBar} data-tauri-drag-region="true">
-        <div className={styles.brandCluster} data-tauri-drag-region="true">
+      <header
+        className={styles.topBar}
+        data-tauri-drag-region={isMobileApp ? undefined : 'true'}
+      >
+        <div
+          className={styles.brandCluster}
+          data-tauri-drag-region={isMobileApp ? undefined : 'true'}
+        >
           {isCrimsonBloom && (
             <span className={`${styles.cbTopIndex} tabular`} aria-hidden="true">
               //01
@@ -660,7 +747,10 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
           </span>
         </div>
 
-        <div className={styles.noticeCluster} data-tauri-drag-region="true">
+        <div
+          className={styles.noticeCluster}
+          data-tauri-drag-region={isMobileApp ? undefined : 'true'}
+        >
           {isIngesting && <span className={styles.noticePill}>Reading audio files…</span>}
           {!isIngesting && notice && (
             <div key={notice.id} className={styles.noticePill} role="status">
@@ -678,6 +768,17 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
         </div>
 
         <div className={styles.headerActions}>
+          {isCompactMobile && (
+            <button
+              type="button"
+              className={styles.headerIconBtn}
+              onClick={onScanDeviceMusic}
+              aria-label="Scan device music"
+              title="Scan device music folders"
+            >
+              <RefreshCw size={15} strokeWidth={1.5} />
+            </button>
+          )}
           <button
             type="button"
             className={styles.importBtn}
@@ -693,7 +794,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
           </button>
           <button
             type="button"
-            className={styles.importBtn}
+            className={`${styles.importBtn} ${styles.folderImportBtn}`}
             onClick={() => onOpenFolder(selectedCollection)}
             title={
               isCustomPlaylistView && activePlaylist
@@ -704,7 +805,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
             <FolderOpen size={15} strokeWidth={1.5} />
             <span>Folder</span>
           </button>
-          <span className={styles.topDivider} aria-hidden="true" />
+          {!isCompactMobile && <span className={styles.topDivider} aria-hidden="true" />}
           <button
             type="button"
             data-settings-trigger="true"
@@ -716,17 +817,21 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
           >
             <Settings size={15} strokeWidth={1.5} />
           </button>
-          <button
-            type="button"
-            className={styles.headerIconBtn}
-            onClick={() => setShortcutsOpen(true)}
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-          >
-            <Keyboard size={15} strokeWidth={1.5} />
-          </button>
-          <span className={styles.topDivider} aria-hidden="true" />
-          <WindowControls onPreviewNotice={onPreviewNotice} tone={theme} />
+          {!isCompactMobile && (
+            <>
+              <button
+                type="button"
+                className={styles.headerIconBtn}
+                onClick={() => setShortcutsOpen(true)}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+              >
+                <Keyboard size={15} strokeWidth={1.5} />
+              </button>
+              <span className={styles.topDivider} aria-hidden="true" />
+              <WindowControls onPreviewNotice={onPreviewNotice} tone={theme} />
+            </>
+          )}
         </div>
         {isBlueReef && <div className={styles.brTopLedStrip} aria-hidden="true" />}
       </header>
@@ -1654,6 +1759,14 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                             <FolderOpen size={15} strokeWidth={1.5} />
                             <span>Import folder</span>
                           </button>
+                          <button
+                            type="button"
+                            className={styles.emptySecondaryBtn}
+                            onClick={onScanDeviceMusic}
+                          >
+                            <RefreshCw size={15} strokeWidth={1.5} />
+                            <span>Scan device</span>
+                          </button>
                         </div>
                       </div>
                     ) : (
@@ -2076,6 +2189,91 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
         </div>
       )}
 
+      {/* Mobile Persistent Mini-Player Dock & Bottom Navigation */}
+      {isCompactMobile && !focusMode && (
+        <div className={styles.mobileChrome}>
+          {currentTrack && (
+            <div className={styles.miniPlayer}>
+              <div
+                className={styles.miniProgressTrack}
+                aria-hidden="true"
+              >
+                <div
+                  className={styles.miniProgressFill}
+                  style={{ width: `${Math.max(0, Math.min(100, progressRatio * 100))}%` }}
+                />
+              </div>
+              <button
+                type="button"
+                className={styles.miniOpenBtn}
+                onClick={() => toggleFocusMode(true)}
+                aria-label={`Open full player for ${currentTrack.title}`}
+              >
+                <img
+                  src={currentTrack.coverUrl}
+                  alt=""
+                  className={styles.miniCover}
+                  draggable={false}
+                />
+                <div className={styles.miniMeta}>
+                  <span className={styles.miniTitle}>{currentTrack.title}</span>
+                  <span className={styles.miniArtist}>{currentTrack.artist}</span>
+                </div>
+              </button>
+              <div className={styles.miniActions}>
+                <button
+                  type="button"
+                  className={styles.miniPlayBtn}
+                  onClick={onTogglePlay}
+                  aria-label={player.isPlaying ? 'Pause' : 'Play'}
+                >
+                  {player.isPlaying ? (
+                    <Pause size={17} strokeWidth={1.7} />
+                  ) : (
+                    <Play size={17} strokeWidth={1.7} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={styles.miniNextBtn}
+                  onClick={onNext}
+                  aria-label="Next track"
+                >
+                  <SkipForward size={17} strokeWidth={1.6} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <nav className={styles.mobileBottomNav} aria-label="Mobile navigation">
+            {(
+              [
+                { id: 'tracks', label: 'Index', icon: <Disc3 size={18} strokeWidth={1.5} /> },
+                { id: 'playlists', label: 'Playlists', icon: <ListMusic size={18} strokeWidth={1.5} /> },
+                {
+                  id: 'queue',
+                  label: queuedTracks.length > 0 ? `Queue (${queuedTracks.length})` : 'Queue',
+                  icon: <ListEnd size={18} strokeWidth={1.5} />,
+                },
+                { id: 'lyrics', label: 'Lyrics', icon: <Mic2 size={18} strokeWidth={1.5} /> },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`${styles.mobileNavBtn} ${
+                  activeTab === tab.id ? styles.mobileNavBtnActive : ''
+                }`}
+                onClick={() => switchTab(tab.id)}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
+
       {/* Full-Workspace Blood Drip Transition for Focus Mode (Crimson Bloom ONLY) */}
       {isCrimsonBloom && (
         <BloodDripOverlay
@@ -2108,6 +2306,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
         onChangeMediaVisualizer={onChangeMediaVisualizer}
         onChangeIntroPrefs={onChangeIntroPrefs}
         onReplayIntro={onReplayIntro}
+        onScanDeviceMusic={onScanDeviceMusic}
         onClose={() => setSettingsOpen(false)}
       />
 
