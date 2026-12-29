@@ -598,10 +598,22 @@
   }
 }
 
-.focusExitBtn {
+.focusTopActions {
   position: absolute;
   top: 20px;
   left: 24px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.focusExitBtn,
+.focusEqBtn {
+  pointer-events: auto;
   height: 32px;
   padding-inline: 12px;
   border-radius: var(--radius-pill);
@@ -612,12 +624,31 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  z-index: 10;
 }
 
-.focusExitBtn:hover {
+.focusExitBtn:hover,
+.focusEqBtn:hover,
+.focusEqBtnActive {
   color: var(--ink);
   background-color: var(--bg-subtle);
+}
+
+.eqModalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background-color: rgba(10, 10, 10, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 12px max(16px, var(--safe-bottom));
+}
+
+.eqModalCard {
+  width: min(440px, 100%);
+  max-height: 82dvh;
+  overflow-y: auto;
 }
 
 .focusGrid {
@@ -1214,6 +1245,11 @@
   }
 }
 
+.trackRow:nth-child(n + 14) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 54px;
+}
+
 .trackRow:hover {
   background-color: var(--bg-row-hover);
 }
@@ -1367,86 +1403,120 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 16px;
+}
+
+.playlistsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.playlistsHeading {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.newPlaylistBtn {
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: var(--radius-pill);
+  background-color: var(--btn-play-bg);
+  color: var(--btn-play-ink);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.newPlaylistBtn:hover {
+  opacity: 0.9;
 }
 
 .playlistGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-  gap: 16px;
-}
-
-.createTile {
-  aspect-ratio: 1 / 1.18;
-  border-radius: var(--radius-md);
-  border: 1px dashed var(--hairline-strong);
-  color: var(--ink-secondary);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.createTile:hover {
-  border-color: var(--ink);
-  color: var(--ink);
-  background-color: var(--bg-card);
+  gap: 14px;
 }
 
 .playlistCard {
   position: relative;
+  container-type: inline-size;
   border-radius: var(--radius-md);
   background-color: var(--bg-card);
   border: 1px solid var(--hairline);
-  transition: border-color var(--dur-fast) var(--ease-fluid);
-}
-
-.playlistCard:hover {
-  border-color: var(--hairline-strong);
-}
-
-.playlistCardBtn {
-  width: 100%;
-  padding: 12px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-shadow: var(--card-shadow);
+  transition:
+    border-color var(--dur-fast) var(--ease-fluid),
+    transform var(--dur-fast) var(--ease-fluid);
+}
+
+.playlistCard:nth-child(n + 7) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 220px;
+}
+
+.playlistCard:hover,
+.playlistCard:has(.playlistCardOpen:focus-visible) {
+  border-color: var(--hairline-strong);
+}
+
+.playlistCard:has(.playlistCardOpen:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.playlistCardThumb {
+  flex-shrink: 0;
+}
+
+.playlistCardOpen {
+  width: 100%;
   text-align: left;
+  padding: 0;
+  color: inherit;
 }
 
-.playlistCoverWrap {
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  border: 1px solid var(--hairline);
+.playlistCardOpen:focus-visible {
+  outline: none;
 }
 
-.playlistCardCover,
-.likedCardCover {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  object-position: center;
-  display: block;
+.playlistCardOpen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 1;
 }
 
 .cardCoverEditBtn {
   position: absolute;
-  top: 18px;
-  right: 18px;
+  top: 16px;
+  right: 16px;
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background-color: rgba(18, 18, 17, 0.78);
+  background-color: rgba(16, 16, 15, 0.78);
   color: #f4f1ea;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(4px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  z-index: 2;
   opacity: 0;
   transform: translateY(-2px);
   transition:
@@ -1481,14 +1551,14 @@
   overflow: hidden;
   border: 1px solid var(--hairline-strong);
   flex-shrink: 0;
+  padding: 0;
 }
 
-.playlistBannerCoverImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  display: block;
+.playlistBannerThumb {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 0;
 }
 
 .playlistBannerCoverOverlay {
@@ -1553,27 +1623,20 @@
   opacity: 0.9;
 }
 
-.likedCardCover {
-  border: 1px solid var(--hairline);
-  background-color: var(--bg-subtle);
-  color: var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .cardQuickPlay {
   position: absolute;
-  right: 18px;
-  bottom: 64px;
+  right: 16px;
+  bottom: 58px;
   width: 34px;
   height: 34px;
   border-radius: 50%;
   background-color: var(--btn-play-bg);
   color: var(--btn-play-ink);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  z-index: 2;
   opacity: 0;
   transform: translateY(4px);
   transition:
@@ -1587,20 +1650,43 @@
   transform: translateY(0);
 }
 
+@media (hover: none), (pointer: coarse) {
+  .cardCoverEditBtn,
+  .cardQuickPlay {
+    opacity: 1;
+    transform: none;
+  }
+
+  .cardCoverEditBtn::after,
+  .cardQuickPlay::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}
+
 .playlistCardInfo {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  padding-inline: 2px;
 }
 
 .playlistCardName {
+  display: block;
   font-size: 14px;
-  font-weight: 500;
+  line-height: 19px;
+  font-weight: 600;
   color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .playlistCardCount {
   font-size: 12px;
+  line-height: 16px;
   color: var(--ink-muted);
 }
 
@@ -2515,13 +2601,17 @@
 }
 
 .crimsonBloom .focusGrid,
-.crimsonBloom .focusExitBtn {
+.crimsonBloom .focusTopActions {
   position: relative;
   z-index: 6;
 }
 
-.crimsonBloom .focusExitBtn {
+.crimsonBloom .focusTopActions {
   position: absolute;
+}
+
+.crimsonBloom .focusExitBtn,
+.crimsonBloom .focusEqBtn {
   background-color: rgba(12, 9, 10, 0.78);
   border-color: rgba(243, 240, 234, 0.22);
   color: #f3f0ea;
@@ -2529,7 +2619,9 @@
   backdrop-filter: blur(8px);
 }
 
-.crimsonBloom .focusExitBtn:hover {
+.crimsonBloom .focusExitBtn:hover,
+.crimsonBloom .focusEqBtn:hover,
+.crimsonBloom .focusEqBtnActive {
   border-color: #e01b24;
   background-color: rgba(224, 27, 36, 0.2);
 }
@@ -3004,11 +3096,16 @@
   pointer-events: auto;
 }
 
-.blueReef .focusExitBtn {
+.blueReef .focusTopActions {
   position: absolute;
   top: 24px;
   left: 24px;
+  right: 24px;
   z-index: 12;
+}
+
+.blueReef .focusExitBtn,
+.blueReef .focusEqBtn {
   border-radius: 2px;
   background-color: rgba(4, 16, 32, 0.84);
   border-color: rgba(114, 214, 255, 0.34);
@@ -3017,7 +3114,9 @@
   backdrop-filter: blur(6px);
 }
 
-.blueReef .focusExitBtn:hover {
+.blueReef .focusExitBtn:hover,
+.blueReef .focusEqBtn:hover,
+.blueReef .focusEqBtnActive {
   border-color: #42d4ff;
   background-color: rgba(20, 62, 102, 0.88);
 }
@@ -3089,8 +3188,7 @@
   }
 
   .topDivider,
-  .sysSpec,
-  .folderImportBtn {
+  .sysSpec {
     display: none;
   }
 
@@ -3126,8 +3224,13 @@
     display: none;
   }
 
+  .indexColumn {
+    padding: 12px 14px 8px;
+    gap: 10px;
+  }
+
   .indexHeader {
-    padding: 8px 14px;
+    padding: 0 0 10px;
     gap: 8px;
   }
 
@@ -3143,28 +3246,90 @@
   .searchWrap {
     flex: 1;
     min-width: 0;
+    max-width: none;
   }
 
   .searchInput {
     width: 100%;
+    height: 36px;
+  }
+
+  .sortBtn {
+    height: 36px;
+  }
+
+  .tracksPane {
+    gap: 10px;
   }
 
   .collectionBar {
-    padding-inline: 14px;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .collectionStrip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .collectionStrip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .collectionChip,
+  .newChipBtn {
+    flex-shrink: 0;
+    height: 32px;
+    padding-inline: 11px;
+  }
+
+  .sourceFilter,
+  .summaryMeta {
+    flex-shrink: 0;
+  }
+
+  .playlistBanner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .playlistBannerActions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .playlistBannerActions .smallActionBtn,
+  .playlistBannerActions .smallTextBtn {
+    height: 34px;
+    padding-inline: 11px;
   }
 
   .tableHead {
     display: none;
   }
 
-  .rowMainBtn {
-    min-height: 50px;
-    padding-block: 6px;
-    grid-template-columns: 30px minmax(0, 1fr);
+  .trackList {
+    scroll-padding-bottom: 120px;
   }
 
   .trackRow {
-    padding-inline: 12px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    padding: 4px 6px;
+  }
+
+  .rowMainBtn {
+    min-height: 48px;
+    padding-block: 4px;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 8px;
   }
 
   .colAlbum,
@@ -3172,8 +3337,75 @@
     display: none;
   }
 
+  .rowTime {
+    font-size: 11px;
+  }
+
   .rowActions {
     gap: 2px;
+  }
+
+  .rowIconBtn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .rowDeleteBtn {
+    opacity: 0.72;
+    width: 32px;
+    height: 32px;
+  }
+
+  .playlistsPane {
+    gap: 12px;
+    padding-bottom: 16px;
+    scroll-padding-bottom: 120px;
+  }
+
+  .newPlaylistBtn {
+    height: 36px;
+    padding-inline: 14px;
+    font-size: 13px;
+  }
+
+  .playlistGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .playlistCard {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .cardCoverEditBtn {
+    top: 14px;
+    right: 14px;
+    width: 32px;
+    height: 32px;
+    opacity: 1;
+    transform: none;
+  }
+
+  .cardQuickPlay {
+    right: 14px;
+    bottom: 54px;
+    width: 34px;
+    height: 34px;
+    opacity: 1;
+    transform: none;
+  }
+
+  .playlistCardName {
+    font-size: 13px;
+  }
+
+  .playlistCardCount {
+    font-size: 11px;
+  }
+
+  .queuePane {
+    scroll-padding-bottom: 120px;
   }
 
   .mobileChrome {
@@ -3304,26 +3536,43 @@
 
   /* Full-screen Now Playing Sheet on Mobile */
   .focusWorkspace {
-    padding: calc(58px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
+    padding: calc(64px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    align-items: flex-start;
   }
 
-  .focusExitBtn {
+  .focusTopActions {
     top: calc(12px + var(--safe-top));
     left: 14px;
+    right: 14px;
+  }
+
+  .focusExitBtn,
+  .focusEqBtn {
+    min-height: 38px;
+    padding-inline: 12px;
   }
 
   .focusGrid {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
     align-items: stretch;
+    height: auto;
+    overflow: visible;
   }
 
   .focusLeft {
     max-width: 360px;
     width: 100%;
     margin: 0 auto;
+    overflow: visible;
+  }
+
+  .focusRight {
+    height: auto;
+    padding-top: 8px;
+    overflow: visible;
   }
 
   .focusLyricsArea {

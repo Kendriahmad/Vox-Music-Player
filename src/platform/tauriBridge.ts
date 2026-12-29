@@ -85,6 +85,107 @@ export interface AppDiagnostics {
 export type TrayAction = 'toggle-play' | 'next' | 'prev';
 export type PlatformKind = 'desktop' | 'android' | 'ios' | 'web';
 
+export type DownloadSourceKind = 'you-tube-music' | 'you-tube' | 'spotify' | 'exportify-csv';
+export type DownloadAudioFormat = 'mp3' | 'm4a' | 'flac';
+
+export interface ToolBinaryInfo {
+  readonly available: boolean;
+  readonly path: string | null;
+  readonly version: string | null;
+  readonly source: 'managed' | 'system' | 'missing' | string;
+}
+
+export interface DownloaderToolsStatus {
+  readonly ytdlp: ToolBinaryInfo;
+  readonly ffmpeg: ToolBinaryInfo;
+  readonly jsRuntime: ToolBinaryInfo;
+  readonly jsRuntimeKind: string | null;
+  readonly ready: boolean;
+  readonly binDir: string;
+  readonly defaultOutputDir: string;
+}
+
+export interface ResolvedTrack {
+  readonly id: string;
+  readonly title: string;
+  readonly artist: string;
+  readonly album: string;
+  readonly durationSec: number;
+  readonly coverUrl: string | null;
+  readonly sourceUrl: string | null;
+  readonly trackNumber: number | null;
+}
+
+export interface ResolvedPlaylist {
+  readonly sourceKind: DownloadSourceKind;
+  readonly sourceUrl: string;
+  readonly title: string;
+  readonly description: string;
+  readonly coverUrl: string | null;
+  readonly truncatedNote: string | null;
+  readonly tracks: readonly ResolvedTrack[];
+}
+
+export interface DownloadJobRequest {
+  readonly jobId: string;
+  readonly playlistName: string;
+  readonly sourceKind: DownloadSourceKind;
+  readonly format: DownloadAudioFormat;
+  readonly outputDir: string | null;
+  readonly concurrency: number;
+  readonly tracks: readonly ResolvedTrack[];
+}
+
+export type DownloadTrackPhase =
+  | 'queued'
+  | 'matching'
+  | 'downloading'
+  | 'tagging'
+  | 'importing'
+  | 'done'
+  | 'skipped'
+  | 'failed'
+  | 'cancelled';
+
+export type DownloadEvent =
+  | {
+      readonly kind: 'toolInstallProgress';
+      readonly tool: string;
+      readonly stage: string;
+      readonly percent: number;
+      readonly message: string;
+    }
+  | {
+      readonly kind: 'jobStarted';
+      readonly jobId: string;
+      readonly total: number;
+      readonly outputDir: string;
+    }
+  | {
+      readonly kind: 'trackStatus';
+      readonly jobId: string;
+      readonly trackId: string;
+      readonly phase: DownloadTrackPhase;
+      readonly percent: number;
+      readonly message: string | null;
+    }
+  | {
+      readonly kind: 'trackImported';
+      readonly jobId: string;
+      readonly trackId: string;
+      readonly skippedExisting: boolean;
+      readonly scannedTrack: NativeScannedTrack;
+    }
+  | {
+      readonly kind: 'jobFinished';
+      readonly jobId: string;
+      readonly completed: number;
+      readonly skipped: number;
+      readonly failed: number;
+      readonly cancelled: boolean;
+      readonly outputDir: string;
+    };
+
 const SUPPORTED_EXTENSIONS = new Set(['.mp3', '.wav', '.flac', '.m4a', '.ogg']);
 const SUPPORTED_DIALOG_EXTS = ['mp3', 'flac', 'wav', 'm4a', 'ogg'];
 
@@ -147,6 +248,10 @@ export function isIosRuntime(): boolean {
   return getPlatformKind() === 'ios';
 }
 
+export function isDesktopTauriRuntime(): boolean {
+  return isTauriRuntime() && !isMobileRuntime();
+}
+
 function usesHttpCustomScheme(): boolean {
   if (typeof navigator === 'undefined') return true;
   const ua = navigator.userAgent.toLowerCase();
@@ -198,6 +303,53 @@ export async function openNativeAudioFolderDialog(): Promise<readonly string[] |
   });
   if (!selected) return null;
   return Array.isArray(selected) ? selected : [selected];
+}
+
+export async function checkDownloaderTools(): Promise<DownloaderToolsStatus | null> {
+  if (!isDesktopTauriRuntime()) return null;
+  return invoke<DownloaderToolsStatus>('check_downloader_tools');
+}
+
+export async function installDownloaderTools(
+  forceUpdateYtdlp = false
+): Promise<DownloaderToolsStatus> {
+  return invoke<DownloaderToolsStatus>('install_downloader_tools', {
+    forceUpdateYtdlp,
+  });
+}
+
+export async function resolvePlaylistUrl(url: string): Promise<ResolvedPlaylist> {
+  return invoke<ResolvedPlaylist>('resolve_playlist_url', { url });
+}
+
+export async function parseExportifyCsvText(
+  csvText: string,
+  playlistName: string
+): Promise<ResolvedPlaylist> {
+  return invoke<ResolvedPlaylist>('parse_exportify_csv_text', {
+    csvText,
+    playlistName,
+  });
+}
+
+export async function startPlaylistDownload(request: DownloadJobRequest): Promise<string> {
+  return invoke<string>('start_playlist_download', { request });
+}
+
+export async function cancelDownloadJob(jobId: string): Promise<boolean> {
+  if (!isDesktopTauriRuntime()) return false;
+  return invoke<boolean>('cancel_download_job', { jobId });
+}
+
+export async function subscribeDownloadEvents(
+  onEvent: (event: DownloadEvent) => void
+): Promise<UnlistenFn | null> {
+  if (!isDesktopTauriRuntime()) return null;
+  return listen<DownloadEvent>('vox://download-event', (event) => {
+    if (event.payload && typeof event.payload === 'object') {
+      onEvent(event.payload);
+    }
+  });
 }
 
 export async function scanNativeAudioPaths(paths: readonly string[]): Promise<NativeScanResult> {

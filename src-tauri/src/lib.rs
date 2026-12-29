@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+mod downloader;
 mod library_store;
 mod media_protocol;
 mod scanner;
@@ -14,6 +16,12 @@ use tauri::{AppHandle, Manager, State};
 use tauri::Emitter;
 use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
+#[cfg(desktop)]
+use downloader::{
+    resolve_exportify_csv, resolve_url, start_download_job,
+    tools::{check_tools, install_or_update_tools, DownloaderToolsStatus},
+    DownloadJobRequest, DownloadManager, ResolvedPlaylist,
+};
 use library_store::{load_snapshot, save_snapshot, NativeLibrarySnapshot};
 use media_protocol::{handle_voxmedia_request_with_opener, MediaRegistry};
 use scanner::{default_device_music_dirs, scan_paths_with_uri_opener, NativeScanResult};
@@ -26,6 +34,8 @@ pub struct AppState {
     data_dir: PathBuf,
     covers_dir: PathBuf,
     startup_paths: Mutex<Vec<String>>,
+    #[cfg(desktop)]
+    download_manager: Arc<DownloadManager>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -148,6 +158,73 @@ fn get_app_diagnostics(state: State<'_, AppState>) -> AppDiagnostics {
 }
 
 #[cfg(desktop)]
+#[tauri::command]
+async fn check_downloader_tools(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DownloaderToolsStatus, String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || check_tools(&app, &data_dir))
+        .await
+        .map_err(|e| format!("Tool check failed: {e}"))
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn install_downloader_tools(
+    app: AppHandle,
+    force_update_ytdlp: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<DownloaderToolsStatus, String> {
+    let data_dir = state.data_dir.clone();
+    install_or_update_tools(&app, &data_dir, force_update_ytdlp.unwrap_or(false)).await
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn resolve_playlist_url(
+    app: AppHandle,
+    url: String,
+    state: State<'_, AppState>,
+) -> Result<ResolvedPlaylist, String> {
+    let data_dir = state.data_dir.clone();
+    resolve_url(&app, &data_dir, &url).await
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn parse_exportify_csv_text(
+    csv_text: String,
+    playlist_name: String,
+) -> Result<ResolvedPlaylist, String> {
+    resolve_exportify_csv(&csv_text, &playlist_name)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn start_playlist_download(
+    app: AppHandle,
+    request: DownloadJobRequest,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    start_download_job(
+        app,
+        state.data_dir.clone(),
+        state.covers_dir.clone(),
+        Arc::clone(&state.registry),
+        Arc::clone(&state.download_manager),
+        request,
+    )
+    .await
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn cancel_download_job(job_id: String, state: State<'_, AppState>) -> bool {
+    state.download_manager.cancel_job(&job_id)
+}
+
+#[cfg(desktop)]
 fn collect_existing_paths(args: impl IntoIterator<Item = String>) -> Vec<String> {
     args.into_iter()
         .filter(|arg| !arg.starts_with('-'))
@@ -183,7 +260,7 @@ pub fn run() {
         emit_open_paths(app, paths);
     }));
 
-    builder
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .register_asynchronous_uri_scheme_protocol("voxmedia", |ctx, request, responder| {
@@ -211,6 +288,8 @@ pub fn run() {
                 data_dir,
                 covers_dir,
                 startup_paths: Mutex::new(initial_cli_paths.clone()),
+                #[cfg(desktop)]
+                download_manager: Arc::new(DownloadManager::new()),
             });
 
             #[cfg(desktop)]
@@ -219,16 +298,37 @@ pub fn run() {
             }
 
             Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            scan_audio_paths,
-            scan_device_music,
-            load_native_library,
-            save_native_library,
-            remove_native_track,
-            take_startup_paths,
-            get_app_diagnostics,
-        ])
+        });
+
+    #[cfg(desktop)]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        scan_audio_paths,
+        scan_device_music,
+        load_native_library,
+        save_native_library,
+        remove_native_track,
+        take_startup_paths,
+        get_app_diagnostics,
+        check_downloader_tools,
+        install_downloader_tools,
+        resolve_playlist_url,
+        parse_exportify_csv_text,
+        start_playlist_download,
+        cancel_download_job,
+    ]);
+
+    #[cfg(not(desktop))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        scan_audio_paths,
+        scan_device_music,
+        load_native_library,
+        save_native_library,
+        remove_native_track,
+        take_startup_paths,
+        get_app_diagnostics,
+    ]);
+
+    builder
         .run(tauri::generate_context!())
         .expect("error while running VOX application");
 }

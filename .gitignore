@@ -21,6 +21,7 @@ Reff/
 *prototype*
 prototype/
 prototypes/
+brag-output/
 start-vox.bat
 AGENTS.md
 HANDOFF.md
@@ -40,6 +41,10 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+*.jks
+*.keystore
+keystore.properties
+releases/
 
 # OS files
 .DS_Store

@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { FolderDown } from 'lucide-react';
-import branchHorizUrl from './assets/crimson-bloom/branch_horiz.png';
-import deckRedouteUrl from './assets/crimson-bloom/deck_redoute.png';
-import gardenCrimsonUrl from './assets/crimson-bloom/garden_crimson.jpg';
-import gardenXeroxUrl from './assets/crimson-bloom/garden_xerox.jpg';
-import roseCutoutChalkUrl from './assets/crimson-bloom/rose_cutout_chalk.png';
 import { AudioEngine } from './audio/AudioEngine';
 import { playOceanWaveSfx, preloadBlueReefSfx } from './audio/BlueReefSfx';
 import { playAxeCleaveSfx, preloadCrimsonAxeSfx } from './audio/CrimsonSfx';
@@ -26,6 +29,7 @@ import {
 } from './platform/tauriBridge';
 import { ArtistInfoService } from './services/ArtistInfoService';
 import { LyricsService } from './services/LyricsService';
+import { DownloadStore } from './store/DownloadStore';
 import { PlaylistStore } from './store/PlaylistStore';
 import { isValidThemeMode } from './styles/themes';
 import type {
@@ -39,20 +43,29 @@ import type {
   ThemeMode,
   VisualPreferences,
 } from './types/player';
-import {
-  AxeTransitionOverlay,
-  captureViewportSnapshot,
-  prewarmAxeTransition,
-  type AxeTransitionTrigger,
-} from './ui/components/AxeTransitionOverlay';
-import { InkSpillOverlay, type InkSpillTrigger } from './ui/components/InkSpillOverlay';
-import { OpeningIntro } from './ui/components/OpeningIntro';
-import {
-  WaveTransitionOverlay,
-  type WaveTransitionTrigger,
-} from './ui/components/WaveTransitionOverlay';
+import type { AxeTransitionTrigger } from './ui/components/AxeTransitionOverlay';
+import type { InkSpillTrigger } from './ui/components/InkSpillOverlay';
+import type { WaveTransitionTrigger } from './ui/components/WaveTransitionOverlay';
 import { MonolithPlayer } from './ui/MonolithPlayer';
+import { captureViewportSnapshot } from './utils/viewportSnapshot';
 import styles from './App.module.css';
+
+const OpeningIntro = lazy(() =>
+  import('./ui/components/OpeningIntro').then((m) => ({ default: m.OpeningIntro }))
+);
+const InkSpillOverlay = lazy(() =>
+  import('./ui/components/InkSpillOverlay').then((m) => ({ default: m.InkSpillOverlay }))
+);
+const AxeTransitionOverlay = lazy(() =>
+  import('./ui/components/AxeTransitionOverlay').then((m) => ({
+    default: m.AxeTransitionOverlay,
+  }))
+);
+const WaveTransitionOverlay = lazy(() =>
+  import('./ui/components/WaveTransitionOverlay').then((m) => ({
+    default: m.WaveTransitionOverlay,
+  }))
+);
 
 const sharedAudioEngine = new AudioEngine();
 const sharedLyricsService = new LyricsService();
@@ -62,6 +75,7 @@ const sharedPlaylistStore = new PlaylistStore(
   sharedLyricsService,
   sharedArtistInfoService
 );
+const sharedDownloadStore = new DownloadStore(sharedPlaylistStore);
 
 const THEME_STORAGE_KEY = 'vox.theme.v1';
 const VISUALS_STORAGE_KEY = 'vox.visuals.v1';
@@ -181,6 +195,18 @@ export const App: React.FC = () => {
     sharedArtistInfoService.subscribe,
     sharedArtistInfoService.getSnapshot
   );
+  const downloadState = useSyncExternalStore(
+    sharedDownloadStore.subscribe,
+    sharedDownloadStore.getSnapshot
+  );
+
+  // Subscribe to desktop playlist downloader events
+  useEffect(() => {
+    void sharedDownloadStore.init();
+    return () => {
+      sharedDownloadStore.dispose();
+    };
+  }, []);
 
   // Keep root data-theme synchronized for global palette tokens
   useEffect(() => {
@@ -240,30 +266,14 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Warm up Mixkit axe & ocean wave SFX buffers, offscreen axe sprites, and Crimson Bloom plates lazily
+  // Lazily warm special theme SFX ONLY when that special theme is actually active
   useEffect(() => {
-    const warm = (): void => {
+    if (theme === 'crimson-bloom') {
       void preloadCrimsonAxeSfx();
+    } else if (theme === 'blue-reef') {
       void preloadBlueReefSfx();
-      prewarmAxeTransition();
-      const plateUrls: readonly string[] = [
-        branchHorizUrl,
-        deckRedouteUrl,
-        gardenCrimsonUrl,
-        gardenXeroxUrl,
-        roseCutoutChalkUrl,
-      ];
-      for (const url of plateUrls) {
-        const img = new Image();
-        img.src = url;
-        if (typeof img.decode === 'function') {
-          void img.decode().catch(() => {});
-        }
-      }
-    };
-    window.addEventListener('pointerdown', warm, { once: true, passive: true });
-    return () => window.removeEventListener('pointerdown', warm);
-  }, []);
+    }
+  }, [theme]);
 
   // Set webkitdirectory attribute cleanly on folder input ref without `any`
   useEffect(() => {
@@ -741,8 +751,9 @@ export const App: React.FC = () => {
           }}
           onToggleFavorite={(trackId) => sharedPlaylistStore.toggleFavorite(trackId)}
           onDeleteTrack={(trackId) => void sharedPlaylistStore.deleteTrack(trackId)}
-          onCreatePlaylist={(name) => sharedPlaylistStore.createPlaylist(name)}
+          onCreatePlaylist={(name, options) => sharedPlaylistStore.createPlaylist(name, options)}
           onRenamePlaylist={(id, nextName) => sharedPlaylistStore.renamePlaylist(id, nextName)}
+          onUpdatePlaylist={(id, patch) => void sharedPlaylistStore.updatePlaylistDetails(id, patch)}
           onChangePlaylistCover={(id, file) => void sharedPlaylistStore.setPlaylistCover(id, file)}
           onResetPlaylistCover={(id) => sharedPlaylistStore.resetPlaylistCover(id)}
           onAddTrackToPlaylist={(playlistId, trackId) =>
@@ -765,28 +776,57 @@ export const App: React.FC = () => {
           onOpenFiles={openFilesForCollection}
           onOpenFolder={openFolderForCollection}
           onScanDeviceMusic={() => void sharedPlaylistStore.scanDeviceMusic(selectedCollection)}
+          downloadState={downloadState}
+          onRefreshDownloadTools={() => void sharedDownloadStore.refreshTools()}
+          onInstallDownloadTools={(force) =>
+            void sharedDownloadStore.installOrUpdateTools(force)
+          }
+          onResolveDownloadUrl={(url) => void sharedDownloadStore.resolveUrl(url)}
+          onResolveExportifyCsv={(file) => void sharedDownloadStore.resolveCsvFile(file)}
+          onToggleDownloadTrackSelection={(id) =>
+            sharedDownloadStore.toggleTrackSelection(id)
+          }
+          onSetAllDownloadTracksSelected={(selected) =>
+            sharedDownloadStore.setAllTracksSelected(selected)
+          }
+          onClearResolvedDownload={() => sharedDownloadStore.clearResolved()}
+          onStartPlaylistDownload={(opts) => void sharedDownloadStore.startDownload(opts)}
+          onRetryFailedDownloads={() => void sharedDownloadStore.retryFailed()}
+          onCancelDownloadJob={() => void sharedDownloadStore.cancelActiveJob()}
+          onClearFinishedDownloadJob={() => sharedDownloadStore.clearFinishedJob()}
+          onUpdateDownloadPrefs={(patch) => sharedDownloadStore.updatePreferences(patch)}
         />
       </main>
 
-      {/* Opening Analog Chronograph Intro */}
+      {/* Opening Analog Chronograph Intro (lazy-loaded) */}
       {introPhase !== 'done' && (
-        <OpeningIntro
-          key={introRunKey}
-          theme={theme}
-          soundEnabled={introPrefs.soundEnabled}
-          onHandoffStart={() => setIntroPhase('handoff')}
-          onComplete={() => setIntroPhase('done')}
-        />
+        <Suspense fallback={null}>
+          <OpeningIntro
+            key={introRunKey}
+            theme={theme}
+            soundEnabled={introPrefs.soundEnabled}
+            onHandoffStart={() => setIntroPhase('handoff')}
+            onComplete={() => setIntroPhase('done')}
+          />
+        </Suspense>
       )}
 
-      {/* Organic Ink-Spill Palette Transition Wavefront (non-Crimson-Bloom themes) */}
-      <InkSpillOverlay spill={inkSpill} onDone={handleInkSpillDone} />
-
-      {/* Swinging Axe Cleave Transition (exclusively when entering Crimson Bloom) */}
-      <AxeTransitionOverlay trigger={axeTrigger} onDone={handleAxeDone} />
-
-      {/* Ocean Wave Surge Transition (exclusively when entering Blue Reef) */}
-      <WaveTransitionOverlay trigger={waveTrigger} onDone={handleWaveDone} />
+      {/* Special Theme Transition Overlays (lazy-loaded on demand) */}
+      {inkSpill && (
+        <Suspense fallback={null}>
+          <InkSpillOverlay spill={inkSpill} onDone={handleInkSpillDone} />
+        </Suspense>
+      )}
+      {axeTrigger && (
+        <Suspense fallback={null}>
+          <AxeTransitionOverlay trigger={axeTrigger} onDone={handleAxeDone} />
+        </Suspense>
+      )}
+      {waveTrigger && (
+        <Suspense fallback={null}>
+          <WaveTransitionOverlay trigger={waveTrigger} onDone={handleWaveDone} />
+        </Suspense>
+      )}
 
       {/* Full-Window Drag-and-Drop Overlay */}
       <div

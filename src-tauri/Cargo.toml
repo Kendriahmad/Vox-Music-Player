@@ -1,6 +1,6 @@
 [package]
 name = "vox"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "VOX — Minimalist local desktop music player by Corvus Club"
 authors = ["Corvus Club"]
@@ -26,6 +26,10 @@ sha2 = "0.10"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-single-instance = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+tokio = { version = "1", features = ["process", "fs", "sync", "time", "io-util"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+futures-util = "0.3"
 
 [profile.release]
 panic = "abort"

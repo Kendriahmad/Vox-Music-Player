@@ -12,6 +12,7 @@ import {
   type IngestedFileEntry,
   type NativeLibrarySnapshot,
   type NativeScanResult,
+  type NativeScannedTrack,
   type NativeTrackRecord,
 } from '../platform/tauriBridge';
 import type { ArtistInfoService } from '../services/ArtistInfoService';
@@ -971,19 +972,31 @@ export class PlaylistStore {
     this.persistLibrary();
   }
 
-  public createPlaylist(name?: string): Playlist {
+  public createPlaylist(
+    name?: string,
+    options?: {
+      readonly description?: string;
+      readonly coverUrl?: string | null;
+      readonly customCover?: boolean;
+    }
+  ): Playlist {
     const customCount = this.state.playlists.filter((p) => !p.isSystem).length + 1;
     const finalName = name?.trim() || `Playlist ${customCount}`;
+    const finalDescription = options?.description?.trim() || 'Custom playlist';
+    const hasCustomCover = Boolean(options?.coverUrl && options?.customCover !== false);
     const created: Playlist = {
       id: `pl-${Date.now()}`,
       name: finalName,
-      description: 'Custom playlist',
-      coverUrl: createMinimalSleeveDataUrl(
-        finalName,
-        'VOX',
-        `Set ${String(customCount).padStart(2, '0')}`,
-        customCount % 6
-      ),
+      description: finalDescription,
+      coverUrl: hasCustomCover
+        ? options!.coverUrl!
+        : createMinimalSleeveDataUrl(
+            finalName,
+            'VOX',
+            `Set ${String(customCount).padStart(2, '0')}`,
+            customCount % 6
+          ),
+      customCover: hasCustomCover,
       trackIds: [],
     };
     this.updateState({
@@ -995,29 +1008,75 @@ export class PlaylistStore {
   }
 
   public renamePlaylist(playlistId: string, nextName: string): void {
-    const trimmed = nextName.trim();
-    if (!trimmed) return;
-    const target = this.state.playlists.find((p) => p.id === playlistId);
+    this.updatePlaylistDetails(playlistId, { name: nextName });
+  }
+
+  public async updatePlaylistDetails(
+    playlistId: string,
+    patch: {
+      readonly name?: string;
+      readonly description?: string;
+      readonly coverFile?: File | null;
+      readonly coverUrl?: string | null;
+      readonly resetCover?: boolean;
+    }
+  ): Promise<void> {
+    const targetIdx = this.state.playlists.findIndex((p) => p.id === playlistId);
+    const target = targetIdx >= 0 ? this.state.playlists[targetIdx] : null;
     if (!target || target.isSystem) return;
-    const nextPlaylists = this.state.playlists.map((p, idx) =>
+
+    const nextName = patch.name !== undefined ? patch.name.trim() || target.name : target.name;
+    const nextDescription =
+      patch.description !== undefined
+        ? patch.description.trim() || 'Custom playlist'
+        : target.description;
+
+    let nextCoverUrl = target.coverUrl;
+    let nextCustomCover = Boolean(target.customCover);
+
+    if (patch.coverFile) {
+      try {
+        nextCoverUrl = await fitImageFileToSquareDataUrl(patch.coverFile, 512);
+        nextCustomCover = true;
+      } catch {
+        this.postNotice('amber', 'Could not read selected image file', 3200);
+      }
+    } else if (patch.resetCover) {
+      nextCoverUrl = createMinimalSleeveDataUrl(
+        nextName,
+        'VOX',
+        `Set ${String(targetIdx + 1).padStart(2, '0')}`,
+        targetIdx % 6
+      );
+      nextCustomCover = false;
+    } else if (patch.coverUrl) {
+      const compact = await urlToCompactCoverDataUrl(patch.coverUrl, 512);
+      nextCoverUrl = compact ?? patch.coverUrl;
+      nextCustomCover = true;
+    } else if (!nextCustomCover && nextName !== target.name) {
+      nextCoverUrl = createMinimalSleeveDataUrl(
+        nextName,
+        'VOX',
+        `Set ${String(targetIdx + 1).padStart(2, '0')}`,
+        targetIdx % 6
+      );
+    }
+
+    const nextPlaylists = this.state.playlists.map((p) =>
       p.id === playlistId
         ? {
             ...p,
-            name: trimmed,
-            coverUrl: p.customCover
-              ? p.coverUrl
-              : createMinimalSleeveDataUrl(
-                  trimmed,
-                  'VOX',
-                  `Set ${String(idx + 1).padStart(2, '0')}`,
-                  idx % 6
-                ),
+            name: nextName,
+            description: nextDescription,
+            coverUrl: nextCoverUrl,
+            customCover: nextCustomCover,
           }
         : p
     );
+
     this.updateState({ playlists: nextPlaylists });
     this.persistLibrary();
-    this.postNotice('neutral', `Renamed playlist to "${trimmed}"`, 2800);
+    this.postNotice('neutral', `Updated "${nextName}"`, 2600);
   }
 
   public async setPlaylistCover(playlistId: string, file: File): Promise<void> {
@@ -1451,6 +1510,120 @@ export class PlaylistStore {
         return;
       }
     }
+  }
+
+  public prepareImportedPlaylist(options: {
+    readonly name: string;
+    readonly description: string;
+    readonly coverUrl?: string | null;
+    readonly targetPlaylistId?: string | null;
+  }): Playlist {
+    if (options.targetPlaylistId) {
+      const existing = this.state.playlists.find(
+        (p) => p.id === options.targetPlaylistId && !p.isSystem
+      );
+      if (existing) {
+        return existing;
+      }
+    }
+    return this.createPlaylist(options.name, {
+      description: options.description,
+      coverUrl: options.coverUrl ?? null,
+      customCover: Boolean(options.coverUrl),
+    });
+  }
+
+  public ingestSingleNativeScannedTrack(
+    item: NativeScannedTrack,
+    targetPlaylistId?: string | null
+  ): Track {
+    const existing = this.state.tracks.find(
+      (t) =>
+        !t.isDemo &&
+        ((t.filePath && t.filePath.toLowerCase() === item.filePath.toLowerCase()) ||
+          (t.fingerprint && t.fingerprint === item.fingerprint))
+    );
+
+    let resolvedTrack: Track;
+    let isNewTrack = false;
+
+    if (existing) {
+      resolvedTrack = existing;
+    } else {
+      const cleaned = cleanTrackMetadata({
+        rawTitle: item.title,
+        rawArtist: item.artist,
+        rawAlbum: item.album,
+        filename: item.originalFilename,
+        folderHint: item.folderHint,
+        trackNumber: item.trackNumber ?? undefined,
+      });
+
+      const coverUrl = item.coverFilename
+        ? buildVoxMediaCoverUrl(item.coverFilename)
+        : createMinimalSleeveDataUrl(cleaned.title, cleaned.artist, cleaned.album);
+
+      resolvedTrack = {
+        id: item.id,
+        filePath: item.filePath,
+        coverFilename: item.coverFilename ?? undefined,
+        fingerprint: item.fingerprint,
+        originalFilename: item.originalFilename,
+        title: cleaned.title,
+        artist: cleaned.artist,
+        album: cleaned.album,
+        duration: item.duration,
+        src: buildVoxMediaAudioUrl(item.id),
+        format: item.format,
+        specLabel: item.specLabel,
+        coverUrl,
+        hasEmbeddedCover: item.hasEmbeddedCover,
+        trackNumber: cleaned.trackNumber,
+        fileSize: item.fileSize,
+        isDemo: false,
+        waveformPeaks: item.waveformPeaks,
+      };
+      isNewTrack = true;
+    }
+
+    const nextTracks = isNewTrack ? [resolvedTrack, ...this.state.tracks] : this.state.tracks;
+    const nextPlaylists = this.state.playlists.map((p) => {
+      if (p.id === 'local-vault' && isNewTrack) {
+        return { ...p, trackIds: [resolvedTrack.id, ...p.trackIds] };
+      }
+      if (targetPlaylistId && !p.isSystem && p.id === targetPlaylistId) {
+        if (p.trackIds.includes(resolvedTrack.id)) {
+          return p;
+        }
+        return { ...p, trackIds: [...p.trackIds, resolvedTrack.id] };
+      }
+      return p;
+    });
+
+    const nextFilter: CollectionFilter =
+      this.state.activeFilter === 'demo' ? 'all' : this.state.activeFilter;
+
+    this.updateState({
+      tracks: nextTracks,
+      playlists: nextPlaylists,
+      activeFilter: nextFilter,
+    });
+
+    if (
+      this.state.playbackContextId === 'all' ||
+      this.state.playbackContextId === 'local-vault' ||
+      (targetPlaylistId && this.state.playbackContextId === targetPlaylistId)
+    ) {
+      this.reconcilePlaybackOrder();
+    }
+
+    this.persistLibrary();
+
+    if (isNewTrack && (typeof navigator === 'undefined' || navigator.onLine)) {
+      void this.enrichTracksInBackground([resolvedTrack]);
+    }
+
+    return resolvedTrack;
   }
 
   public async ingestNativePaths(

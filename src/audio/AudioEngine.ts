@@ -171,12 +171,17 @@ export class AudioEngine {
   private bindVisibilityLifecycle(): void {
     if (typeof document === 'undefined') return;
     document.addEventListener('visibilitychange', () => {
-      if (
-        document.visibilityState === 'visible' &&
-        this.state.isPlaying &&
-        this.audioCtx?.state === 'suspended'
-      ) {
-        void this.audioCtx.resume();
+      if (document.visibilityState === 'hidden') {
+        // Conserve battery & CPU while backgrounded; native HTMLAudioElement continues playback
+        this.stopSmoothClock();
+        return;
+      }
+      if (this.state.isPlaying) {
+        if (this.audioCtx?.state === 'suspended') {
+          void this.audioCtx.resume();
+        }
+        this.updateState({ currentTime: this.audio.currentTime });
+        this.startSmoothClock();
       }
     });
   }

@@ -22,15 +22,8 @@ interface MediaVisualizerProps {
  * 3. pulse-halo: Floating cover framed by a 60fps radial frequency halo
  * 4. minimal-frame: Pure architectural sleeve with integrated edge progress hairline
  */
-export const MediaVisualizer: React.FC<MediaVisualizerProps> = ({
-  engine,
-  style,
-  track,
-  isPlaying,
-  progressRatio,
-  theme,
-  size = 'deck',
-}) => {
+export const MediaVisualizer: React.FC<MediaVisualizerProps> = React.memo(
+  ({ engine, style, track, isPlaying, progressRatio, theme, size = 'deck' }) => {
   const isLarge = size === 'focus';
   const isDark = isDarkTheme(theme);
 
@@ -158,6 +151,7 @@ export const MediaVisualizer: React.FC<MediaVisualizerProps> = ({
             src={track.coverUrl}
             alt={`${track.album} cover`}
             className={styles.artImg}
+            decoding="async"
             draggable={false}
           />
         ) : (
@@ -166,4 +160,4 @@ export const MediaVisualizer: React.FC<MediaVisualizerProps> = ({
       </div>
     </div>
   );
-};
+});

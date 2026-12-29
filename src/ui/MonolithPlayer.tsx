@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   Camera,
   Check,
   ChevronDown,
   ChevronUp,
+  Download,
   FileAudio,
   FolderOpen,
   Heart,
@@ -41,7 +42,8 @@ import gardenXeroxUrl from '../assets/crimson-bloom/garden_xerox.jpg';
 import roseCutoutChalkUrl from '../assets/crimson-bloom/rose_cutout_chalk.png';
 import type { AudioEngine } from '../audio/AudioEngine';
 import { playTabSwitchSfx } from '../audio/UiSfx';
-import { isMobileRuntime } from '../platform/tauriBridge';
+import { isMobileRuntime, type DownloadAudioFormat } from '../platform/tauriBridge';
+import type { DownloaderPreferences, DownloadStoreState } from '../store/DownloadStore';
 import type { CollectionFilter } from '../store/PlaylistStore';
 import { isDarkTheme, THEME_META_MAP } from '../styles/themes';
 import type {
@@ -64,20 +66,48 @@ import type {
 } from '../types/player';
 import { formatTime, formatTrackIndex } from '../utils/formatters';
 import { AddToPlaylistMenu } from './components/AddToPlaylistMenu';
-import { AudioControlsPopover } from './components/AudioControlsPopover';
 import { AudioVisualizer } from './components/AudioVisualizers';
-import { BloodDripOverlay, type BloodDripTrigger } from './components/BloodDripOverlay';
+import type { BloodDripTrigger } from './components/BloodDripOverlay';
 import { LyricsStream } from './components/LyricsStream';
 import { MarqueeTitle } from './components/MarqueeTitle';
 import { MediaVisualizer } from './components/MediaVisualizer';
-import { PixelAquariumCanvas } from './components/PixelAquariumCanvas';
+import type { PlaylistSavePayload } from './components/PlaylistEditDialog';
+import { PlaylistThumbnail } from './components/PlaylistThumbnail';
 import { RangeSlider } from './components/RangeSlider';
-import { RosePetalsCanvas } from './components/RosePetalsCanvas';
-import { SettingsDrawer } from './components/SettingsDrawer';
-import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { VoxLogoMark } from './components/VoxLogoMark';
 import { WindowControls } from './components/WindowControls';
 import styles from './MonolithPlayer.module.css';
+
+const AudioControlsPopover = lazy(() =>
+  import('./components/AudioControlsPopover').then((m) => ({
+    default: m.AudioControlsPopover,
+  }))
+);
+const BloodDripOverlay = lazy(() =>
+  import('./components/BloodDripOverlay').then((m) => ({ default: m.BloodDripOverlay }))
+);
+const ImportUrlDialog = lazy(() =>
+  import('./components/ImportUrlDialog').then((m) => ({ default: m.ImportUrlDialog }))
+);
+const PixelAquariumCanvas = lazy(() =>
+  import('./components/PixelAquariumCanvas').then((m) => ({
+    default: m.PixelAquariumCanvas,
+  }))
+);
+const PlaylistEditDialog = lazy(() =>
+  import('./components/PlaylistEditDialog').then((m) => ({
+    default: m.PlaylistEditDialog,
+  }))
+);
+const RosePetalsCanvas = lazy(() =>
+  import('./components/RosePetalsCanvas').then((m) => ({ default: m.RosePetalsCanvas }))
+);
+const SettingsDrawer = lazy(() =>
+  import('./components/SettingsDrawer').then((m) => ({ default: m.SettingsDrawer }))
+);
+const ShortcutsDialog = lazy(() =>
+  import('./components/ShortcutsDialog').then((m) => ({ default: m.ShortcutsDialog }))
+);
 
 type WorkspaceTab = 'tracks' | 'playlists' | 'queue' | 'lyrics';
 
@@ -133,8 +163,24 @@ export interface MonolithPlayerProps {
   readonly onSetSleepTimer: (minutes: number | null) => void;
   readonly onToggleFavorite: (trackId: string) => void;
   readonly onDeleteTrack: (trackId: string) => void;
-  readonly onCreatePlaylist: (name?: string) => Playlist;
+  readonly onCreatePlaylist: (
+    name?: string,
+    options?: {
+      readonly description?: string;
+      readonly coverUrl?: string | null;
+      readonly customCover?: boolean;
+    }
+  ) => Playlist;
   readonly onRenamePlaylist: (playlistId: string, nextName: string) => void;
+  readonly onUpdatePlaylist: (
+    playlistId: string,
+    patch: {
+      readonly name?: string;
+      readonly description?: string;
+      readonly coverUrl?: string | null;
+      readonly resetCover?: boolean;
+    }
+  ) => void;
   readonly onChangePlaylistCover: (playlistId: string, file: File) => void;
   readonly onResetPlaylistCover: (playlistId: string) => void;
   readonly onAddTrackToPlaylist: (playlistId: string, trackId: string) => void;
@@ -151,6 +197,24 @@ export interface MonolithPlayerProps {
   readonly onOpenFiles: (targetCollectionId?: string) => void;
   readonly onOpenFolder: (targetCollectionId?: string) => void;
   readonly onScanDeviceMusic: () => void;
+  readonly downloadState: DownloadStoreState;
+  readonly onRefreshDownloadTools: () => void;
+  readonly onInstallDownloadTools: (forceUpdateYtdlp?: boolean) => void;
+  readonly onResolveDownloadUrl: (url: string) => void;
+  readonly onResolveExportifyCsv: (file: File) => void;
+  readonly onToggleDownloadTrackSelection: (trackId: string) => void;
+  readonly onSetAllDownloadTracksSelected: (selected: boolean) => void;
+  readonly onClearResolvedDownload: () => void;
+  readonly onStartPlaylistDownload: (options: {
+    readonly playlistName: string;
+    readonly targetPlaylistId: string | null;
+    readonly createPlaylist: boolean;
+    readonly format: DownloadAudioFormat;
+  }) => void;
+  readonly onRetryFailedDownloads: () => void;
+  readonly onCancelDownloadJob: () => void;
+  readonly onClearFinishedDownloadJob: () => void;
+  readonly onUpdateDownloadPrefs: (patch: Partial<DownloaderPreferences>) => void;
 }
 
 const SORT_LABELS: Record<TrackSortKey, string> = {
@@ -216,6 +280,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   onDeleteTrack,
   onCreatePlaylist,
   onRenamePlaylist,
+  onUpdatePlaylist,
   onChangePlaylistCover,
   onResetPlaylistCover,
   onAddTrackToPlaylist,
@@ -232,6 +297,19 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   onOpenFiles,
   onOpenFolder,
   onScanDeviceMusic,
+  downloadState,
+  onRefreshDownloadTools,
+  onInstallDownloadTools,
+  onResolveDownloadUrl,
+  onResolveExportifyCsv,
+  onToggleDownloadTrackSelection,
+  onSetAllDownloadTracksSelected,
+  onClearResolvedDownload,
+  onStartPlaylistDownload,
+  onRetryFailedDownloads,
+  onCancelDownloadJob,
+  onClearFinishedDownloadJob,
+  onUpdateDownloadPrefs,
 }) => {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('tracks');
   const [tabDirection, setTabDirection] = useState<'forward' | 'backward'>('forward');
@@ -284,12 +362,17 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [isRenamingPlaylist, setIsRenamingPlaylist] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
+  const [playlistEditor, setPlaylistEditor] = useState<{
+    readonly mode: 'create' | 'edit';
+    readonly playlistId: string | null;
+  } | null>(null);
   const [eqOpen, setEqOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [artistExpanded, setArtistExpanded] = useState(false);
   const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [importUrlOpen, setImportUrlOpen] = useState(false);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const isMobileApp = isMobileRuntime();
   const [isCompactMobile, setIsCompactMobile] = useState<boolean>(() => {
@@ -314,16 +397,24 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
     return () => mq.removeEventListener('change', sync);
   }, [isMobileApp]);
 
-  // Handle Android / mobile back button cleanly for Focus sheet & Settings drawer
+  // Handle Android / mobile back button cleanly for overlays & sheets
   useEffect(() => {
     if (!isCompactMobile || typeof window === 'undefined') return;
-    if (!focusMode && !settingsOpen && !eqOpen) return;
+    if (!focusMode && !settingsOpen && !eqOpen && !playlistEditor) return;
 
-    const stateTag = focusMode ? 'vox-focus' : settingsOpen ? 'vox-settings' : 'vox-eq';
+    const stateTag = playlistEditor
+      ? 'vox-playlist-edit'
+      : eqOpen
+        ? 'vox-eq'
+        : settingsOpen
+          ? 'vox-settings'
+          : 'vox-focus';
     window.history.pushState({ voxOverlay: stateTag }, '');
 
     const onPopState = (): void => {
-      if (eqOpen) {
+      if (playlistEditor) {
+        setPlaylistEditor(null);
+      } else if (eqOpen) {
         setEqOpen(false);
       } else if (settingsOpen) {
         setSettingsOpen(false);
@@ -333,7 +424,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [isCompactMobile, focusMode, settingsOpen, eqOpen]);
+  }, [isCompactMobile, focusMode, settingsOpen, eqOpen, playlistEditor]);
 
   useEffect(() => {
     setArtistExpanded(false);
@@ -370,9 +461,64 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
     [playlists, selectedCollection]
   );
 
-  // Close EQ popover on click outside
+  const editingPlaylist = useMemo(
+    () =>
+      playlistEditor?.mode === 'edit' && playlistEditor.playlistId
+        ? playlists.find((p) => p.id === playlistEditor.playlistId) ?? null
+        : null,
+    [playlistEditor, playlists]
+  );
+
+  const editingPlaylistTracks = useMemo(
+    () => (editingPlaylist ? onGetPlaylistTracks(editingPlaylist.id) : []),
+    [editingPlaylist, onGetPlaylistTracks]
+  );
+
+  const handleSavePlaylistEditor = useCallback(
+    (payload: PlaylistSavePayload): void => {
+      if (!playlistEditor) return;
+      if (playlistEditor.mode === 'create') {
+        const created = onCreatePlaylist(payload.name || undefined, {
+          description: payload.description || undefined,
+          coverUrl: payload.coverUrl ?? null,
+          customCover: Boolean(payload.coverUrl),
+        });
+        onSelectCollection(created.id);
+        switchTab('tracks');
+        return;
+      }
+      if (playlistEditor.playlistId) {
+        onUpdatePlaylist(playlistEditor.playlistId, {
+          name: payload.name,
+          description: payload.description,
+          coverUrl: payload.coverUrl,
+          resetCover: payload.resetCover,
+        });
+      }
+    },
+    [playlistEditor, onCreatePlaylist, onSelectCollection, onUpdatePlaylist]
+  );
+
+  const handleDeleteFromEditor = useCallback(
+    (playlistId: string): void => {
+      onDeletePlaylist(playlistId);
+      if (selectedCollection === playlistId) {
+        onSelectCollection('all');
+      }
+    },
+    [onDeletePlaylist, selectedCollection, onSelectCollection]
+  );
+
+  const allTrackCovers = useMemo(() => tracks.slice(0, 8).map((t) => t.coverUrl), [tracks]);
+  const likedTracks = useMemo(() => onGetPlaylistTracks('liked'), [onGetPlaylistTracks, favoriteIds, tracks]);
+  const likedTrackCovers = useMemo(
+    () => likedTracks.slice(0, 8).map((t) => t.coverUrl),
+    [likedTracks]
+  );
+
+  // Close EQ popover on click outside (desktop only; mobile uses sheet backdrop)
   useEffect(() => {
-    if (!eqOpen) return;
+    if (!eqOpen || isCompactMobile) return;
     const onPointerDown = (e: MouseEvent): void => {
       if (eqAnchorRef.current && !eqAnchorRef.current.contains(e.target as Node)) {
         setEqOpen(false);
@@ -380,7 +526,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
     };
     window.addEventListener('mousedown', onPointerDown);
     return () => window.removeEventListener('mousedown', onPointerDown);
-  }, [eqOpen]);
+  }, [eqOpen, isCompactMobile]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -708,7 +854,9 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
           <div className={styles.cbLeftSpine} aria-hidden="true" />
           <div className={styles.cbCrimsonBloomPulse} aria-hidden="true" />
           <div className={styles.cbMicroDotNoise} aria-hidden="true" />
-          <RosePetalsCanvas isPlaying={player.isPlaying} />
+          <Suspense fallback={null}>
+            <RosePetalsCanvas isPlaying={player.isPlaying} />
+          </Suspense>
         </>
       )}
 
@@ -751,8 +899,21 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
           className={styles.noticeCluster}
           data-tauri-drag-region={isMobileApp ? undefined : 'true'}
         >
+          {downloadState.activeJob?.running && !importUrlOpen && (
+            <button
+              type="button"
+              className={styles.noticePill}
+              onClick={() => setImportUrlOpen(true)}
+              title="Open active playlist download progress"
+            >
+              <span>
+                Downloading {downloadState.activeJob.completed + downloadState.activeJob.skipped}/
+                {downloadState.activeJob.total}…
+              </span>
+            </button>
+          )}
           {isIngesting && <span className={styles.noticePill}>Reading audio files…</span>}
-          {!isIngesting && notice && (
+          {!isIngesting && !downloadState.activeJob?.running && notice && (
             <div key={notice.id} className={styles.noticePill} role="status">
               <span>{notice.message}</span>
               <button
@@ -782,28 +943,15 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
           <button
             type="button"
             className={styles.importBtn}
-            onClick={() => onOpenFiles(selectedCollection)}
+            onClick={() => setImportUrlOpen(true)}
             title={
-              isCustomPlaylistView && activePlaylist
-                ? `Import audio files into "${activePlaylist.name}"`
-                : 'Import audio files'
+              isMobileApp
+                ? 'Import audio files from this device'
+                : 'Import local music or download playlists from Spotify & YouTube Music'
             }
           >
-            <FileAudio size={15} strokeWidth={1.5} />
-            <span>Files</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.importBtn} ${styles.folderImportBtn}`}
-            onClick={() => onOpenFolder(selectedCollection)}
-            title={
-              isCustomPlaylistView && activePlaylist
-                ? `Import audio folder into "${activePlaylist.name}"`
-                : 'Import music folder'
-            }
-          >
-            <FolderOpen size={15} strokeWidth={1.5} />
-            <span>Folder</span>
+            <Download size={15} strokeWidth={1.5} />
+            <span>Import</span>
           </button>
           {!isCompactMobile && <span className={styles.topDivider} aria-hidden="true" />}
           <button
@@ -862,21 +1010,38 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
           {/* Blue Reef Exclusive Full-Window Focus Pixel Aquarium (includes 40s Shark) */}
           {isBlueReef && (
             <div className={styles.brFocusTankWrap}>
-              <PixelAquariumCanvas mode="focus" isPlaying={player.isPlaying} />
+              <Suspense fallback={null}>
+                <PixelAquariumCanvas mode="focus" isPlaying={player.isPlaying} />
+              </Suspense>
               <div className={styles.brTankGlassGlare} aria-hidden="true" />
             </div>
           )}
 
-          <button
-            type="button"
-            className={styles.focusExitBtn}
-            onClick={() => toggleFocusMode(false)}
-            aria-label="Exit Focus listening view"
-            title="Exit Focus view (Esc or F)"
-          >
-            <Minimize2 size={14} strokeWidth={1.5} />
-            <span>Back to index</span>
-          </button>
+          <div className={styles.focusTopActions}>
+            <button
+              type="button"
+              className={styles.focusExitBtn}
+              onClick={() => toggleFocusMode(false)}
+              aria-label="Exit Focus listening view"
+              title="Exit Focus view (Esc or F)"
+            >
+              <Minimize2 size={14} strokeWidth={1.5} />
+              <span>Back to index</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.focusEqBtn} ${eqOpen ? styles.focusEqBtnActive : ''}`}
+              onClick={() => setEqOpen((o) => !o)}
+              aria-expanded={eqOpen}
+              aria-label="Tone, equalizer, speed and sleep timer"
+              title="Tone, EQ, speed & sleep timer (E)"
+            >
+              <SlidersHorizontal size={14} strokeWidth={1.5} />
+              <span>Tone &amp; EQ</span>
+              {isAudioCustomized && <span className={styles.utilDot} aria-hidden="true" />}
+            </button>
+          </div>
 
           <div className={styles.focusGrid}>
             <div className={styles.focusLeft}>
@@ -1098,7 +1263,8 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
         </div>
       ) : (
         <div className={styles.workspace}>
-          {/* Left Physical Playback Deck */}
+          {/* Left Physical Playback Deck (unmounted on compact mobile to avoid invisible canvas/DOM overhead) */}
+          {!isCompactMobile && (
           <aside className={styles.deckColumn} aria-label="Now playing deck">
             <div className={styles.deckCard}>
               {isBlueReef && (
@@ -1341,22 +1507,25 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
 
                 {eqOpen && (
                   <div className={styles.eqPopoverSlot}>
-                    <AudioControlsPopover
-                      eq={player.eq}
-                      playbackRate={player.playbackRate}
-                      sleepTimerEndsAt={player.sleepTimerEndsAt}
-                      theme={theme}
-                      onSetEqBand={onSetEqBand}
-                      onApplyEqPreset={onApplyEqPreset}
-                      onSetPlaybackRate={onSetPlaybackRate}
-                      onSetSleepTimer={onSetSleepTimer}
-                      onClose={() => setEqOpen(false)}
-                    />
+                    <Suspense fallback={null}>
+                      <AudioControlsPopover
+                        eq={player.eq}
+                        playbackRate={player.playbackRate}
+                        sleepTimerEndsAt={player.sleepTimerEndsAt}
+                        theme={theme}
+                        onSetEqBand={onSetEqBand}
+                        onApplyEqPreset={onApplyEqPreset}
+                        onSetPlaybackRate={onSetPlaybackRate}
+                        onSetSleepTimer={onSetSleepTimer}
+                        onClose={() => setEqOpen(false)}
+                      />
+                    </Suspense>
                   </div>
                 )}
               </div>
             </div>
           </aside>
+          )}
 
           {/* Right Index / Playlists / Queue / Lyrics Column */}
           <section className={styles.indexColumn} aria-label="Library and lyrics">
@@ -1384,7 +1553,9 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                       <span className={styles.brPendantBulb} />
                       <span className={styles.brPendantBulb} />
                     </div>
-                    <PixelAquariumCanvas mode="observatory" isPlaying={player.isPlaying} />
+                    <Suspense fallback={null}>
+                      <PixelAquariumCanvas mode="observatory" isPlaying={player.isPlaying} />
+                    </Suspense>
                     <div className={styles.brTankGlassGlare} aria-hidden="true" />
                   </div>
                   <div className={styles.brCounterGlow} aria-hidden="true" />
@@ -1392,6 +1563,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
               </>
             )}
 
+            {(!isCompactMobile || activeTab === 'tracks') && (
             <div className={styles.indexHeader}>
               <nav className={styles.modeTabs} aria-label="Views">
                 {(
@@ -1446,6 +1618,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             <div className={styles.paneStageWrap}>
               <div
@@ -1589,7 +1762,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                   )}
                 </div>
 
-                {/* Active Custom Playlist Context Banner (Cover, Play, Import Files/Folder, Rename, Delete) */}
+                {/* Active Custom Playlist Context Banner (Cover, Play, Edit, Import Files, Delete) */}
                 {isCustomPlaylistView && activePlaylist && (
                   <div className={styles.playlistBanner}>
                     <div className={styles.playlistBannerLead}>
@@ -1597,14 +1770,14 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                         type="button"
                         className={styles.playlistBannerCoverBtn}
                         onClick={() => openPlaylistCoverPicker(activePlaylist.id)}
-                        title="Change playlist profile image"
-                        aria-label={`Change cover for ${activePlaylist.name}`}
+                        title="Change playlist thumbnail"
+                        aria-label={`Change thumbnail for ${activePlaylist.name}`}
                       >
-                        <img
-                          src={activePlaylist.coverUrl}
-                          alt=""
-                          className={styles.playlistBannerCoverImg}
-                          draggable={false}
+                        <PlaylistThumbnail
+                          coverUrl={activePlaylist.coverUrl}
+                          customCover={activePlaylist.customCover}
+                          trackCoverUrls={displayedTracks.slice(0, 8).map((t) => t.coverUrl)}
+                          className={styles.playlistBannerThumb}
                         />
                         <span className={styles.playlistBannerCoverOverlay} aria-hidden="true">
                           <Camera size={14} strokeWidth={1.75} />
@@ -1662,13 +1835,26 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                         <button
                           type="button"
                           className={styles.smallTextBtn}
-                          onClick={() => openPlaylistCoverPicker(activePlaylist.id)}
-                          title="Import custom playlist profile image"
+                          onClick={() =>
+                            setPlaylistEditor({ mode: 'edit', playlistId: activePlaylist.id })
+                          }
+                          title="Edit playlist name, description, and thumbnail"
                         >
-                          <ImagePlus size={13} strokeWidth={1.5} />
-                          <span>Cover</span>
+                          <Pencil size={13} strokeWidth={1.5} />
+                          <span>Edit</span>
                         </button>
-                        {activePlaylist.customCover && (
+                        {!isCompactMobile && (
+                          <button
+                            type="button"
+                            className={styles.smallTextBtn}
+                            onClick={() => openPlaylistCoverPicker(activePlaylist.id)}
+                            title="Import custom playlist profile image"
+                          >
+                            <ImagePlus size={13} strokeWidth={1.5} />
+                            <span>Cover</span>
+                          </button>
+                        )}
+                        {activePlaylist.customCover && !isCompactMobile && (
                           <button
                             type="button"
                             className={styles.smallTextBtn}
@@ -1687,30 +1873,20 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                           <FileAudio size={13} strokeWidth={1.5} />
                           <span>Add files</span>
                         </button>
-                        <button
-                          type="button"
-                          className={styles.smallGhostBtn}
-                          onClick={() => {
-                            setRenameDraft(activePlaylist.name);
-                            setIsRenamingPlaylist(true);
-                          }}
-                          aria-label={`Rename ${activePlaylist.name}`}
-                          title="Rename playlist"
-                        >
-                          <Pencil size={13} strokeWidth={1.5} />
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.smallDangerBtn}
-                          onClick={() => {
-                            onDeletePlaylist(activePlaylist.id);
-                            onSelectCollection('all');
-                          }}
-                          aria-label={`Delete ${activePlaylist.name}`}
-                          title="Delete playlist"
-                        >
-                          <Trash2 size={13} strokeWidth={1.5} />
-                        </button>
+                        {!isCompactMobile && (
+                          <button
+                            type="button"
+                            className={styles.smallDangerBtn}
+                            onClick={() => {
+                              onDeletePlaylist(activePlaylist.id);
+                              onSelectCollection('all');
+                            }}
+                            aria-label={`Delete ${activePlaylist.name}`}
+                            title="Delete playlist"
+                          >
+                            <Trash2 size={13} strokeWidth={1.5} />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1810,6 +1986,8 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                                   src={track.coverUrl}
                                   alt=""
                                   className={styles.rowThumb}
+                                  loading="lazy"
+                                  decoding="async"
                                   draggable={false}
                                 />
                                 <div className={styles.rowText}>
@@ -1910,78 +2088,135 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
 
             {activeTab === 'playlists' && (
               <div className={styles.playlistsPane}>
-                <div className={styles.playlistGrid}>
+                <div className={styles.playlistsHeader}>
+                  <span className={`${styles.playlistsHeading} tabular`}>
+                    PLAYLISTS ({playlists.length + 2})
+                  </span>
                   <button
                     type="button"
-                    className={styles.createTile}
-                    onClick={() => {
-                      const created = onCreatePlaylist();
-                      onSelectCollection(created.id);
-                      switchTab('tracks');
-                    }}
+                    className={styles.newPlaylistBtn}
+                    onClick={() => setPlaylistEditor({ mode: 'create', playlistId: null })}
                   >
-                    <Plus size={20} strokeWidth={1.5} />
-                    <span>Create playlist</span>
+                    <Plus size={14} strokeWidth={2} />
+                    <span>New</span>
                   </button>
+                </div>
 
-                  <div className={styles.playlistCard}>
-                    <button
-                      type="button"
-                      className={styles.playlistCardBtn}
-                      onClick={() => {
-                        onSelectCollection('liked');
-                        switchTab('tracks');
-                      }}
-                    >
-                      <div className={styles.likedCardCover}>
-                        <Heart size={22} strokeWidth={1.5} />
-                      </div>
-                      <div className={styles.playlistCardInfo}>
-                        <span className={styles.playlistCardName}>Liked songs</span>
-                        <span className={`${styles.playlistCardCount} tabular`}>
-                          {favoriteIds.length} {favoriteIds.length === 1 ? 'track' : 'tracks'}
-                        </span>
-                      </div>
-                    </button>
-                  </div>
+                <div className={styles.playlistGrid}>
+                  <article className={styles.playlistCard}>
+                    <PlaylistThumbnail
+                      trackCoverUrls={allTrackCovers}
+                      systemKind="all"
+                      className={styles.playlistCardThumb}
+                    />
+                    <div className={styles.playlistCardInfo}>
+                      <button
+                        type="button"
+                        className={styles.playlistCardOpen}
+                        onClick={() => {
+                          onSelectCollection('all');
+                          switchTab('tracks');
+                        }}
+                      >
+                        <span className={styles.playlistCardName}>All tracks</span>
+                      </button>
+                      <span className={`${styles.playlistCardCount} tabular`}>
+                        {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
+                      </span>
+                    </div>
+                    {tracks.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.cardQuickPlay}
+                        onClick={() => {
+                          const first = tracks[0];
+                          if (first) onSelectTrack(first.id, 'all');
+                        }}
+                        aria-label="Play all tracks"
+                        title="Play all tracks"
+                      >
+                        <Play size={14} strokeWidth={1.7} />
+                      </button>
+                    )}
+                  </article>
+
+                  <article className={styles.playlistCard}>
+                    <PlaylistThumbnail
+                      trackCoverUrls={likedTrackCovers}
+                      systemKind="liked"
+                      className={styles.playlistCardThumb}
+                    />
+                    <div className={styles.playlistCardInfo}>
+                      <button
+                        type="button"
+                        className={styles.playlistCardOpen}
+                        onClick={() => {
+                          onSelectCollection('liked');
+                          switchTab('tracks');
+                        }}
+                      >
+                        <span className={styles.playlistCardName}>Liked</span>
+                      </button>
+                      <span className={`${styles.playlistCardCount} tabular`}>
+                        {favoriteIds.length} {favoriteIds.length === 1 ? 'track' : 'tracks'}
+                      </span>
+                    </div>
+                    {likedTracks.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.cardQuickPlay}
+                        onClick={() => {
+                          const first = likedTracks[0];
+                          if (first) onSelectTrack(first.id, 'liked');
+                        }}
+                        aria-label="Play Liked songs"
+                        title="Play Liked songs"
+                      >
+                        <Play size={14} strokeWidth={1.7} />
+                      </button>
+                    )}
+                  </article>
 
                   {playlists.map((pl) => {
                     const plTracks = onGetPlaylistTracks(pl.id);
+                    const plTrackCovers = plTracks.slice(0, 8).map((t) => t.coverUrl);
                     return (
-                      <div key={pl.id} className={styles.playlistCard}>
-                        <button
-                          type="button"
-                          className={styles.playlistCardBtn}
-                          onClick={() => {
-                            onSelectCollection(pl.id);
-                            switchTab('tracks');
-                          }}
-                        >
-                          <div className={styles.playlistCoverWrap}>
-                            <img
-                              src={pl.coverUrl}
-                              alt=""
-                              className={styles.playlistCardCover}
-                              draggable={false}
-                            />
-                          </div>
-                          <div className={styles.playlistCardInfo}>
+                      <article key={pl.id} className={styles.playlistCard}>
+                        <PlaylistThumbnail
+                          coverUrl={pl.coverUrl}
+                          customCover={pl.customCover}
+                          trackCoverUrls={plTrackCovers}
+                          systemKind={pl.id === 'local-vault' ? 'local' : undefined}
+                          className={styles.playlistCardThumb}
+                        />
+
+                        <div className={styles.playlistCardInfo}>
+                          <button
+                            type="button"
+                            className={styles.playlistCardOpen}
+                            onClick={() => {
+                              onSelectCollection(pl.id);
+                              switchTab('tracks');
+                            }}
+                          >
                             <span className={styles.playlistCardName}>{pl.name}</span>
-                            <span className={`${styles.playlistCardCount} tabular`}>
-                              {plTracks.length} {plTracks.length === 1 ? 'track' : 'tracks'}
-                            </span>
-                          </div>
-                        </button>
+                          </button>
+                          <span className={`${styles.playlistCardCount} tabular`}>
+                            {plTracks.length} {plTracks.length === 1 ? 'track' : 'tracks'}
+                          </span>
+                        </div>
 
                         {!pl.isSystem && (
                           <button
                             type="button"
                             className={styles.cardCoverEditBtn}
-                            onClick={() => openPlaylistCoverPicker(pl.id)}
-                            aria-label={`Change cover for ${pl.name}`}
-                            title={`Change cover for ${pl.name}`}
+                            onClick={() =>
+                              setPlaylistEditor({ mode: 'edit', playlistId: pl.id })
+                            }
+                            aria-label={`Edit ${pl.name}`}
+                            title={`Edit ${pl.name} (thumbnail, name, description)`}
                           >
-                            <Camera size={13} strokeWidth={1.6} />
+                            <Pencil size={13} strokeWidth={1.7} />
                           </button>
                         )}
 
@@ -1996,10 +2231,10 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                             aria-label={`Play ${pl.name}`}
                             title={`Play ${pl.name}`}
                           >
-                            <Play size={14} strokeWidth={1.5} />
+                            <Play size={14} strokeWidth={1.7} />
                           </button>
                         )}
-                      </div>
+                      </article>
                     );
                   })}
                 </div>
@@ -2177,12 +2412,14 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
               </div>
             )}
               </div>
-              {isCrimsonBloom && (
-                <BloodDripOverlay
-                  trigger={paneDrip}
-                  variant="pane"
-                  onDone={handlePaneDripDone}
-                />
+              {isCrimsonBloom && paneDrip && (
+                <Suspense fallback={null}>
+                  <BloodDripOverlay
+                    trigger={paneDrip}
+                    variant="pane"
+                    onDone={handlePaneDripDone}
+                  />
+                </Suspense>
               )}
             </div>
           </section>
@@ -2275,12 +2512,57 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
       )}
 
       {/* Full-Workspace Blood Drip Transition for Focus Mode (Crimson Bloom ONLY) */}
-      {isCrimsonBloom && (
-        <BloodDripOverlay
-          trigger={focusDrip}
-          variant="focus"
-          onDone={handleFocusDripDone}
-        />
+      {isCrimsonBloom && focusDrip && (
+        <Suspense fallback={null}>
+          <BloodDripOverlay
+            trigger={focusDrip}
+            variant="focus"
+            onDone={handleFocusDripDone}
+          />
+        </Suspense>
+      )}
+
+      {/* Mobile & Focus Mode Equalizer Overlay Sheet */}
+      {eqOpen && (isCompactMobile || focusMode) && (
+        <div
+          className={styles.eqModalBackdrop}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEqOpen(false);
+          }}
+        >
+          <div className={styles.eqModalCard}>
+            <Suspense fallback={null}>
+              <AudioControlsPopover
+                eq={player.eq}
+                playbackRate={player.playbackRate}
+                sleepTimerEndsAt={player.sleepTimerEndsAt}
+                theme={theme}
+                onSetEqBand={onSetEqBand}
+                onApplyEqPreset={onApplyEqPreset}
+                onSetPlaybackRate={onSetPlaybackRate}
+                onSetSleepTimer={onSetSleepTimer}
+                onClose={() => setEqOpen(false)}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
+
+      {/* Native Accessible Playlist Create / Edit Dialog (Thumbnail, Name, Description, Delete) */}
+      {playlistEditor && (
+        <Suspense fallback={null}>
+          <PlaylistEditDialog
+            open={true}
+            mode={playlistEditor.mode}
+            playlist={editingPlaylist}
+            playlistTracks={editingPlaylistTracks}
+            libraryTracks={tracks}
+            theme={theme}
+            onSave={handleSavePlaylistEditor}
+            onDelete={handleDeleteFromEditor}
+            onClose={() => setPlaylistEditor(null)}
+          />
+        </Suspense>
       )}
 
       {/* Hidden image picker for custom playlist profile covers */}
@@ -2294,28 +2576,70 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
       />
 
       {/* Non-blocking Live-Preview Settings Drawer */}
-      <SettingsDrawer
-        open={settingsOpen}
-        theme={theme}
-        visuals={visuals}
-        introPrefs={introPrefs}
-        offlineSavedPlaylistCount={offlineSavedPlaylistCount}
-        offlineSavedLocalCount={offlineSavedLocalCount}
-        onChangeTheme={onChangeTheme}
-        onChangeAudioVisualizer={onChangeAudioVisualizer}
-        onChangeMediaVisualizer={onChangeMediaVisualizer}
-        onChangeIntroPrefs={onChangeIntroPrefs}
-        onReplayIntro={onReplayIntro}
-        onScanDeviceMusic={onScanDeviceMusic}
-        onClose={() => setSettingsOpen(false)}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsDrawer
+            open={settingsOpen}
+            theme={theme}
+            visuals={visuals}
+            introPrefs={introPrefs}
+            offlineSavedPlaylistCount={offlineSavedPlaylistCount}
+            offlineSavedLocalCount={offlineSavedLocalCount}
+            onChangeTheme={onChangeTheme}
+            onChangeAudioVisualizer={onChangeAudioVisualizer}
+            onChangeMediaVisualizer={onChangeMediaVisualizer}
+            onChangeIntroPrefs={onChangeIntroPrefs}
+            onReplayIntro={onReplayIntro}
+            onScanDeviceMusic={onScanDeviceMusic}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Unified Native Accessible Import Dialog (Local Files/Folders + Online Spotify/YT Music) */}
+      {importUrlOpen && (
+        <Suspense fallback={null}>
+          <ImportUrlDialog
+            open={importUrlOpen}
+            theme={theme}
+            selectedCollection={selectedCollection}
+            downloadState={downloadState}
+            playlists={playlists}
+            onOpenFiles={onOpenFiles}
+            onOpenFolder={onOpenFolder}
+            onScanDeviceMusic={onScanDeviceMusic}
+            onUpdateDownloadPrefs={onUpdateDownloadPrefs}
+            onRefreshTools={onRefreshDownloadTools}
+            onInstallTools={onInstallDownloadTools}
+            onResolveUrl={onResolveDownloadUrl}
+            onResolveCsvFile={onResolveExportifyCsv}
+            onToggleTrackSelection={onToggleDownloadTrackSelection}
+            onSetAllTracksSelected={onSetAllDownloadTracksSelected}
+            onClearResolved={onClearResolvedDownload}
+            onStartDownload={onStartPlaylistDownload}
+            onRetryFailed={onRetryFailedDownloads}
+            onCancelJob={onCancelDownloadJob}
+            onClearFinishedJob={onClearFinishedDownloadJob}
+            onOpenPlaylist={(playlistId) => {
+              onSelectCollection(playlistId);
+              switchTab('tracks');
+            }}
+            onPlayTrack={(trackId, playlistId) => onSelectTrack(trackId, playlistId)}
+            onClose={() => setImportUrlOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Native Accessible Keyboard Shortcuts Modal */}
-      <ShortcutsDialog
-        open={shortcutsOpen}
-        theme={theme}
-        onClose={() => setShortcutsOpen(false)}
-      />
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsDialog
+            open={shortcutsOpen}
+            theme={theme}
+            onClose={() => setShortcutsOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

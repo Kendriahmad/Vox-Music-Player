@@ -27,5 +27,13 @@ export default defineConfig({
     target: 'chrome105',
     minify: 'esbuild',
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          'lucide-icons': ['lucide-react'],
+        },
+      },
+    },
   },
 });
