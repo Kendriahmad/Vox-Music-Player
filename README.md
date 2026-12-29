@@ -20,7 +20,8 @@ Tired of the default Windows media player or apps packed with ads? **VOX** runs 
 - **100% local & ad-free** — built to replace the default Windows media player using your own music library.
 - **Online playlist import** — download tracks and playlists from Spotify or YouTube Music straight into VOX as local MP3, M4A, or FLAC files.
 - **Offline synced lyrics** — downloads once online, keeps syncing even when you're offline.
-- **Custom playlist cards** — auto cover mosaics, custom artwork uploads, and a quick playlist editor.
+- **Custom playlist cards** — auto cover mosaics, custom artwork uploads, quick playlist editor, and safe delete confirmation.
+- **Drag-and-drop song order** — drag songs to reorder your playlists, Liked songs, library, or Up Next queue.
 - **10 clean themes** — switch up the look anytime to match your mood.
 
 ---

@@ -53,6 +53,7 @@ const LIBRARY_STORAGE_KEY = 'vox.library.v1';
 
 interface PersistedLibraryData {
   favoriteIds?: string[];
+  trackOrderIds?: string[];
   playlists?: Array<{
     id: string;
     name: string;
@@ -60,6 +61,56 @@ interface PersistedLibraryData {
     trackIds: string[];
     customCoverUrl?: string;
   }>;
+}
+
+function moveIdRelative(
+  ids: readonly string[],
+  draggedId: string,
+  targetId: string,
+  insertAfter: boolean
+): string[] | null {
+  if (draggedId === targetId) return null;
+  const fromIdx = ids.indexOf(draggedId);
+  const origTargetIdx = ids.indexOf(targetId);
+  if (fromIdx < 0 || origTargetIdx < 0) return null;
+
+  const next = [...ids];
+  next.splice(fromIdx, 1);
+  const targetIdx = next.indexOf(targetId);
+  if (targetIdx < 0) return null;
+
+  const insertIdx = insertAfter ? targetIdx + 1 : targetIdx;
+  next.splice(insertIdx, 0, draggedId);
+
+  let changed = false;
+  for (let i = 0; i < next.length; i += 1) {
+    if (next[i] !== ids[i]) {
+      changed = true;
+      break;
+    }
+  }
+  return changed ? next : null;
+}
+
+function applySavedTrackOrder(
+  tracks: readonly Track[],
+  savedOrderIds?: readonly string[]
+): Track[] {
+  if (!Array.isArray(savedOrderIds) || savedOrderIds.length === 0) {
+    return [...tracks];
+  }
+  const byId = new Map(tracks.map((t) => [t.id, t]));
+  const ordered: Track[] = [];
+  const placed = new Set<string>();
+  for (const id of savedOrderIds) {
+    const track = byId.get(id);
+    if (track && !placed.has(id)) {
+      ordered.push(track);
+      placed.add(id);
+    }
+  }
+  const unplaced = tracks.filter((t) => !placed.has(t.id));
+  return [...unplaced, ...ordered];
 }
 
 function loadPersistedLibrary(): PersistedLibraryData {
@@ -260,7 +311,10 @@ export class PlaylistStore {
 
       const existingIds = new Set(this.state.tracks.map((t) => t.id));
       const newLocal = restoredLocal.filter((t) => !existingIds.has(t.id));
-      const mergedTracks = [...newLocal, ...this.state.tracks];
+      const mergedTracks = applySavedTrackOrder(
+        [...newLocal, ...this.state.tracks],
+        this.rawPersistedLibrary.trackOrderIds
+      );
       const allValidIds = new Set(mergedTracks.map((t) => t.id));
       const localIds = mergedTracks.filter((t) => !t.isDemo).map((t) => t.id);
 
@@ -386,7 +440,10 @@ export class PlaylistStore {
 
       const existingIds = new Set(this.state.tracks.map((t) => t.id));
       const newLocal = restoredLocal.filter((t) => !existingIds.has(t.id));
-      const mergedTracks = [...newLocal, ...this.state.tracks];
+      const mergedTracks = applySavedTrackOrder(
+        [...newLocal, ...this.state.tracks],
+        this.rawPersistedLibrary.trackOrderIds
+      );
       const allValidIds = new Set(mergedTracks.map((t) => t.id));
       const localIds = mergedTracks.filter((t) => !t.isDemo).map((t) => t.id);
 
@@ -538,6 +595,7 @@ export class PlaylistStore {
     try {
       const payload: PersistedLibraryData = {
         favoriteIds: [...this.state.favoriteIds],
+        trackOrderIds: this.state.tracks.map((t) => t.id),
         playlists: customPlaylists.map((p) => ({
           id: p.id,
           name: p.name,
@@ -552,6 +610,7 @@ export class PlaylistStore {
       try {
         const slim: PersistedLibraryData = {
           favoriteIds: [...this.state.favoriteIds],
+          trackOrderIds: this.state.tracks.map((t) => t.id),
           playlists: customPlaylists.map((p) => ({
             id: p.id,
             name: p.name,
@@ -568,9 +627,10 @@ export class PlaylistStore {
 
   private buildNativeLibrarySnapshot(): NativeLibrarySnapshot {
     const customPlaylists = this.state.playlists.filter((p) => !p.isSystem);
+    const now = Date.now();
     const localTracks: NativeTrackRecord[] = this.state.tracks
       .filter((t) => !t.isDemo && Boolean(t.filePath))
-      .map((t) => ({
+      .map((t, idx) => ({
         id: t.id,
         filePath: t.filePath ?? '',
         fingerprint:
@@ -591,7 +651,7 @@ export class PlaylistStore {
         trackNumber: t.trackNumber ?? null,
         fileSize: t.fileSize ?? 0,
         waveformPeaks: [...t.waveformPeaks],
-        importedAt: Date.now(),
+        importedAt: Math.max(1, now - idx),
       }));
 
     return {
@@ -750,8 +810,10 @@ export class PlaylistStore {
       return this.state.tracks;
     }
     if (playlistId === 'liked') {
-      const favSet = new Set(this.state.favoriteIds);
-      return this.state.tracks.filter((t) => favSet.has(t.id));
+      const trackMap = new Map(this.state.tracks.map((t) => [t.id, t]));
+      return this.state.favoriteIds
+        .map((id) => trackMap.get(id))
+        .filter((t): t is Track => Boolean(t));
     }
     if (playlistId === 'local-vault') {
       return this.state.tracks.filter((t) => !t.isDemo);
@@ -1149,6 +1211,73 @@ export class PlaylistStore {
     if (track) {
       this.postNotice('neutral', `Removed "${track.title}" from ${targetPlaylist.name}`, 2800);
     }
+  }
+
+  public reorderTracksInCollection(
+    collectionId: string,
+    draggedTrackId: string,
+    targetTrackId: string,
+    insertAfter: boolean
+  ): void {
+    if (collectionId === 'all' || collectionId === 'local-vault') {
+      const currentIds = this.state.tracks.map((t) => t.id);
+      const nextIds = moveIdRelative(currentIds, draggedTrackId, targetTrackId, insertAfter);
+      if (!nextIds) return;
+      const byId = new Map(this.state.tracks.map((t) => [t.id, t]));
+      const nextTracks = nextIds
+        .map((id) => byId.get(id))
+        .filter((t): t is Track => Boolean(t));
+      const localIds = nextTracks.filter((t) => !t.isDemo).map((t) => t.id);
+      const nextPlaylists = this.state.playlists.map((p) =>
+        p.id === 'local-vault' ? { ...p, trackIds: localIds } : p
+      );
+      this.updateState({ tracks: nextTracks, playlists: nextPlaylists });
+      if (
+        this.state.playbackContextId === 'all' ||
+        this.state.playbackContextId === 'local-vault'
+      ) {
+        this.reconcilePlaybackOrder();
+      }
+      this.persistLibrary();
+      return;
+    }
+
+    if (collectionId === 'liked') {
+      const nextFavorites = moveIdRelative(
+        this.state.favoriteIds,
+        draggedTrackId,
+        targetTrackId,
+        insertAfter
+      );
+      if (!nextFavorites) return;
+      this.updateState({ favoriteIds: nextFavorites });
+      if (this.state.playbackContextId === 'liked') {
+        this.reconcilePlaybackOrder();
+      }
+      this.persistLibrary();
+      return;
+    }
+
+    const targetPlaylist = this.state.playlists.find(
+      (p) => p.id === collectionId && !p.isSystem
+    );
+    if (!targetPlaylist) return;
+    const nextTrackIds = moveIdRelative(
+      targetPlaylist.trackIds,
+      draggedTrackId,
+      targetTrackId,
+      insertAfter
+    );
+    if (!nextTrackIds) return;
+
+    const nextPlaylists = this.state.playlists.map((p) =>
+      p.id === collectionId ? { ...p, trackIds: nextTrackIds } : p
+    );
+    this.updateState({ playlists: nextPlaylists });
+    if (this.state.playbackContextId === collectionId) {
+      this.reconcilePlaybackOrder();
+    }
+    this.persistLibrary();
   }
 
   public deletePlaylist(playlistId: string): void {

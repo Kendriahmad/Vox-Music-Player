@@ -8,6 +8,7 @@ import {
   Download,
   FileAudio,
   FolderOpen,
+  GripVertical,
   Heart,
   ImagePlus,
   Keyboard,
@@ -76,6 +77,7 @@ import { PlaylistThumbnail } from './components/PlaylistThumbnail';
 import { RangeSlider } from './components/RangeSlider';
 import { VoxLogoMark } from './components/VoxLogoMark';
 import { WindowControls } from './components/WindowControls';
+import { useVerticalDragReorder } from './hooks/useVerticalDragReorder';
 import styles from './MonolithPlayer.module.css';
 
 const AudioControlsPopover = lazy(() =>
@@ -85,6 +87,11 @@ const AudioControlsPopover = lazy(() =>
 );
 const BloodDripOverlay = lazy(() =>
   import('./components/BloodDripOverlay').then((m) => ({ default: m.BloodDripOverlay }))
+);
+const ConfirmPlaylistDeleteDialog = lazy(() =>
+  import('./components/ConfirmPlaylistDeleteDialog').then((m) => ({
+    default: m.ConfirmPlaylistDeleteDialog,
+  }))
 );
 const ImportUrlDialog = lazy(() =>
   import('./components/ImportUrlDialog').then((m) => ({ default: m.ImportUrlDialog }))
@@ -185,6 +192,12 @@ export interface MonolithPlayerProps {
   readonly onResetPlaylistCover: (playlistId: string) => void;
   readonly onAddTrackToPlaylist: (playlistId: string, trackId: string) => void;
   readonly onRemoveTrackFromPlaylist: (playlistId: string, trackId: string) => void;
+  readonly onReorderCollectionTracks: (
+    collectionId: string,
+    draggedTrackId: string,
+    targetTrackId: string,
+    insertAfter: boolean
+  ) => void;
   readonly onDeletePlaylist: (playlistId: string) => void;
   readonly onGetPlaylistTracks: (playlistId: string) => readonly Track[];
   readonly onEnqueueNext: (trackId: string) => void;
@@ -285,6 +298,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   onResetPlaylistCover,
   onAddTrackToPlaylist,
   onRemoveTrackFromPlaylist,
+  onReorderCollectionTracks,
   onDeletePlaylist,
   onGetPlaylistTracks,
   onEnqueueNext,
@@ -371,6 +385,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   const [focusMode, setFocusMode] = useState(false);
   const [artistExpanded, setArtistExpanded] = useState(false);
   const [confirmDeleteTrackId, setConfirmDeleteTrackId] = useState<string | null>(null);
+  const [pendingDeletePlaylistId, setPendingDeletePlaylistId] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [importUrlOpen, setImportUrlOpen] = useState(false);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
@@ -400,19 +415,23 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   // Handle Android / mobile back button cleanly for overlays & sheets
   useEffect(() => {
     if (!isCompactMobile || typeof window === 'undefined') return;
-    if (!focusMode && !settingsOpen && !eqOpen && !playlistEditor) return;
+    if (!focusMode && !settingsOpen && !eqOpen && !playlistEditor && !pendingDeletePlaylistId) return;
 
-    const stateTag = playlistEditor
-      ? 'vox-playlist-edit'
-      : eqOpen
-        ? 'vox-eq'
-        : settingsOpen
-          ? 'vox-settings'
-          : 'vox-focus';
+    const stateTag = pendingDeletePlaylistId
+      ? 'vox-playlist-delete'
+      : playlistEditor
+        ? 'vox-playlist-edit'
+        : eqOpen
+          ? 'vox-eq'
+          : settingsOpen
+            ? 'vox-settings'
+            : 'vox-focus';
     window.history.pushState({ voxOverlay: stateTag }, '');
 
     const onPopState = (): void => {
-      if (playlistEditor) {
+      if (pendingDeletePlaylistId) {
+        setPendingDeletePlaylistId(null);
+      } else if (playlistEditor) {
         setPlaylistEditor(null);
       } else if (eqOpen) {
         setEqOpen(false);
@@ -424,7 +443,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [isCompactMobile, focusMode, settingsOpen, eqOpen, playlistEditor]);
+  }, [isCompactMobile, focusMode, settingsOpen, eqOpen, playlistEditor, pendingDeletePlaylistId]);
 
   useEffect(() => {
     setArtistExpanded(false);
@@ -472,6 +491,19 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   const editingPlaylistTracks = useMemo(
     () => (editingPlaylist ? onGetPlaylistTracks(editingPlaylist.id) : []),
     [editingPlaylist, onGetPlaylistTracks]
+  );
+
+  const pendingDeletePlaylist = useMemo(
+    () =>
+      pendingDeletePlaylistId
+        ? playlists.find((p) => p.id === pendingDeletePlaylistId && !p.isSystem) ?? null
+        : null,
+    [pendingDeletePlaylistId, playlists]
+  );
+
+  const pendingDeleteTrackCount = useMemo(
+    () => (pendingDeletePlaylist ? onGetPlaylistTracks(pendingDeletePlaylist.id).length : 0),
+    [pendingDeletePlaylist, onGetPlaylistTracks]
   );
 
   const handleSavePlaylistEditor = useCallback(
@@ -532,6 +564,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
   useEffect(() => {
     if (introActive) return;
     const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       const isEditable =
         target &&
@@ -669,6 +702,61 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
     () => Math.round(displayedTracks.reduce((sum, t) => sum + t.duration, 0) / 60),
     [displayedTracks]
   );
+
+  const canReorderTracks =
+    sortBy === 'default' && searchQuery.trim() === '' && displayedTracks.length > 1;
+
+  const displayedTrackKeys = useMemo(
+    () => displayedTracks.map((t) => t.id),
+    [displayedTracks]
+  );
+  const displayedTrackLabels = useMemo(
+    () => displayedTracks.map((t) => t.title),
+    [displayedTracks]
+  );
+
+  const handleReorderTracks = useCallback(
+    (fromIndex: number, toIndex: number): void => {
+      const dragged = displayedTracks[fromIndex];
+      const target = displayedTracks[toIndex];
+      if (!dragged || !target || fromIndex === toIndex) return;
+      onReorderCollectionTracks(
+        selectedCollection,
+        dragged.id,
+        target.id,
+        toIndex > fromIndex
+      );
+    },
+    [displayedTracks, onReorderCollectionTracks, selectedCollection]
+  );
+
+  const trackReorder = useVerticalDragReorder({
+    itemKeys: displayedTrackKeys,
+    itemLabels: displayedTrackLabels,
+    enabled: canReorderTracks,
+    onReorder: handleReorderTracks,
+  });
+
+  const canReorderQueue = queuedTracks.length > 1;
+  const queuedTrackKeys = useMemo(() => {
+    const counts = new Map<string, number>();
+    return queuedTracks.map((t) => {
+      const seen = counts.get(t.id) ?? 0;
+      counts.set(t.id, seen + 1);
+      return `${t.id}::${seen}`;
+    });
+  }, [queuedTracks]);
+  const queuedTrackLabels = useMemo(
+    () => queuedTracks.map((t) => t.title),
+    [queuedTracks]
+  );
+
+  const queueReorder = useVerticalDragReorder({
+    itemKeys: queuedTrackKeys,
+    itemLabels: queuedTrackLabels,
+    enabled: canReorderQueue,
+    onReorder: onMoveQueueItem,
+  });
 
   const handleWaveformPointer = (e: React.PointerEvent<HTMLDivElement>): number => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1877,10 +1965,7 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                           <button
                             type="button"
                             className={styles.smallDangerBtn}
-                            onClick={() => {
-                              onDeletePlaylist(activePlaylist.id);
-                              onSelectCollection('all');
-                            }}
+                            onClick={() => setPendingDeletePlaylistId(activePlaylist.id)}
                             aria-label={`Delete ${activePlaylist.name}`}
                             title="Delete playlist"
                           >
@@ -1894,7 +1979,12 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
 
                 {/* Numbered Swiss Track Table */}
                 <div className={styles.tableWrap}>
-                  <div className={styles.tableHead}>
+                  <div
+                    className={`${styles.tableHead} ${
+                      canReorderTracks ? styles.tableHeadReorderable : ''
+                    }`}
+                  >
+                    {canReorderTracks && <span aria-hidden="true" />}
                     <span className="tabular">#</span>
                     <span>Track</span>
                     <span className={styles.colAlbum}>Album</span>
@@ -1902,9 +1992,15 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                     <span aria-hidden="true" />
                   </div>
 
+                  <div role="status" aria-live="polite" className="visually-hidden">
+                    {trackReorder.announcement}
+                  </div>
+
                   <div
+                    ref={trackReorder.containerRef}
                     key={`${selectedCollection}-${sortBy}`}
                     className={styles.trackList}
+                    data-reordering={trackReorder.isReordering ? 'true' : undefined}
                     role="list"
                   >
                     {displayedTracks.length === 0 ? (
@@ -1949,15 +2045,31 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                       displayedTracks.map((track, idx) => {
                         const isActive = track.id === player.currentTrackId;
                         const isLiked = favoriteSet.has(track.id);
+                        const isDragging = trackReorder.draggingKey === track.id;
+                        const isKbGrabbed = trackReorder.keyboardGrabbedKey === track.id;
                         return (
                           <div
                             key={track.id}
+                            ref={(el) => trackReorder.registerItem(track.id, el)}
                             role="listitem"
                             style={{ '--row-i': Math.min(idx, 7) } as React.CSSProperties}
+                            data-dragging={isDragging ? 'true' : undefined}
+                            data-kb-grabbed={isKbGrabbed ? 'true' : undefined}
                             className={`${styles.trackRow} ${
                               isActive ? styles.trackRowActive : ''
-                            }`}
+                            } ${canReorderTracks ? styles.trackRowReorderable : ''}`}
                           >
+                            {canReorderTracks && (
+                              <button
+                                ref={(el) => trackReorder.registerHandle(track.id, el)}
+                                type="button"
+                                className={styles.dragHandle}
+                                title="Drag to reorder (or Space + arrow keys)"
+                                {...trackReorder.getHandleProps(idx, track.id, track.title)}
+                              >
+                                <GripVertical size={14} strokeWidth={1.5} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               className={styles.rowMainBtn}
@@ -2287,60 +2399,93 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
                       Click the play-next icon on any track in Index to line it up here
                     </div>
                   ) : (
-                    <div className={styles.queueList} role="list">
-                      {queuedTracks.map((track, idx) => (
-                        <div key={`${track.id}-${idx}`} role="listitem" className={styles.queueRow}>
-                          <button
-                            type="button"
-                            className={styles.queueRowMain}
-                            onClick={() => onPlayQueuedTrack(idx)}
-                          >
-                            <span className={`${styles.rowIndex} tabular`}>
-                              {formatTrackIndex(idx)}
-                            </span>
-                            <img
-                              src={track.coverUrl}
-                              alt=""
-                              className={styles.rowThumb}
-                              draggable={false}
-                            />
-                            <div className={styles.rowText}>
-                              <span className={styles.rowTitle}>{track.title}</span>
-                              <span className={styles.rowArtist}>{track.artist}</span>
-                            </div>
-                          </button>
+                    <>
+                      <div role="status" aria-live="polite" className="visually-hidden">
+                        {queueReorder.announcement}
+                      </div>
+                      <div
+                        ref={queueReorder.containerRef}
+                        className={styles.queueList}
+                        data-reordering={queueReorder.isReordering ? 'true' : undefined}
+                        role="list"
+                      >
+                        {queuedTracks.map((track, idx) => {
+                          const rowKey = queuedTrackKeys[idx] ?? `${track.id}::${idx}`;
+                          const isDragging = queueReorder.draggingKey === rowKey;
+                          const isKbGrabbed = queueReorder.keyboardGrabbedKey === rowKey;
+                          return (
+                            <div
+                              key={rowKey}
+                              ref={(el) => queueReorder.registerItem(rowKey, el)}
+                              role="listitem"
+                              data-dragging={isDragging ? 'true' : undefined}
+                              data-kb-grabbed={isKbGrabbed ? 'true' : undefined}
+                              className={styles.queueRow}
+                            >
+                              {canReorderQueue && (
+                                <button
+                                  ref={(el) => queueReorder.registerHandle(rowKey, el)}
+                                  type="button"
+                                  className={styles.dragHandle}
+                                  title="Drag to reorder (or Space + arrow keys)"
+                                  {...queueReorder.getHandleProps(idx, rowKey, track.title)}
+                                >
+                                  <GripVertical size={14} strokeWidth={1.5} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className={styles.queueRowMain}
+                                onClick={() => onPlayQueuedTrack(idx)}
+                              >
+                                <span className={`${styles.rowIndex} tabular`}>
+                                  {formatTrackIndex(idx)}
+                                </span>
+                                <img
+                                  src={track.coverUrl}
+                                  alt=""
+                                  className={styles.rowThumb}
+                                  draggable={false}
+                                />
+                                <div className={styles.rowText}>
+                                  <span className={styles.rowTitle}>{track.title}</span>
+                                  <span className={styles.rowArtist}>{track.artist}</span>
+                                </div>
+                              </button>
 
-                          <div className={styles.queueRowControls}>
-                            <button
-                              type="button"
-                              className={styles.rowIconBtn}
-                              disabled={idx === 0}
-                              onClick={() => onMoveQueueItem(idx, idx - 1)}
-                              aria-label={`Move ${track.title} up`}
-                            >
-                              <ChevronUp size={14} strokeWidth={1.5} />
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.rowIconBtn}
-                              disabled={idx === queuedTracks.length - 1}
-                              onClick={() => onMoveQueueItem(idx, idx + 1)}
-                              aria-label={`Move ${track.title} down`}
-                            >
-                              <ChevronDown size={14} strokeWidth={1.5} />
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.rowIconBtn}
-                              onClick={() => onRemoveFromQueue(idx)}
-                              aria-label={`Remove ${track.title} from queue`}
-                            >
-                              <X size={14} strokeWidth={1.5} />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                              <div className={styles.queueRowControls}>
+                                <button
+                                  type="button"
+                                  className={styles.rowIconBtn}
+                                  disabled={idx === 0}
+                                  onClick={() => onMoveQueueItem(idx, idx - 1)}
+                                  aria-label={`Move ${track.title} up`}
+                                >
+                                  <ChevronUp size={14} strokeWidth={1.5} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.rowIconBtn}
+                                  disabled={idx === queuedTracks.length - 1}
+                                  onClick={() => onMoveQueueItem(idx, idx + 1)}
+                                  aria-label={`Move ${track.title} down`}
+                                >
+                                  <ChevronDown size={14} strokeWidth={1.5} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.rowIconBtn}
+                                  onClick={() => onRemoveFromQueue(idx)}
+                                  aria-label={`Remove ${track.title} from queue`}
+                                >
+                                  <X size={14} strokeWidth={1.5} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -2546,6 +2691,19 @@ export const MonolithPlayer: React.FC<MonolithPlayerProps> = ({
             </Suspense>
           </div>
         </div>
+      )}
+
+      {/* Native Accessible Playlist Delete Confirmation Modal */}
+      {pendingDeletePlaylist && (
+        <Suspense fallback={null}>
+          <ConfirmPlaylistDeleteDialog
+            playlist={pendingDeletePlaylist}
+            trackCount={pendingDeleteTrackCount}
+            theme={theme}
+            onConfirm={handleDeleteFromEditor}
+            onClose={() => setPendingDeletePlaylistId(null)}
+          />
+        </Suspense>
       )}
 
       {/* Native Accessible Playlist Create / Edit Dialog (Thumbnail, Name, Description, Delete) */}

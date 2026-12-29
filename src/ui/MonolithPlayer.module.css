@@ -1216,17 +1216,71 @@
   color: var(--ink-muted);
 }
 
+.tableHeadReorderable {
+  grid-template-columns: 22px 32px minmax(0, 1.6fr) minmax(0, 1fr) 52px 136px;
+}
+
 .colRight {
   text-align: right;
 }
 
 .trackList {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding-top: 4px;
+  padding-bottom: 8px;
+}
+
+.trackList[data-reordering='true'] .trackRow {
+  animation: none;
+  content-visibility: visible;
+}
+
+.trackList[data-drop='true']::after,
+.queueList[data-drop='true']::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: var(--drop-y, 0px);
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--drop-marker-color, var(--accent));
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.trackList[data-drop='true']::before,
+.queueList[data-drop='true']::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: var(--drop-y, 0px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--drop-marker-color, var(--accent));
+  background-color: var(--bg-page);
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 31;
+}
+
+@media (forced-colors: active) {
+  .trackList[data-drop='true']::after,
+  .queueList[data-drop='true']::after {
+    background-color: Highlight;
+  }
+
+  .trackList[data-drop='true']::before,
+  .queueList[data-drop='true']::before {
+    border-color: Highlight;
+  }
 }
 
 .trackRow {
@@ -1237,11 +1291,87 @@
   padding: 6px 10px;
   border-radius: var(--radius-sm);
   border-bottom: 1px solid var(--hairline);
+  scroll-margin: 12px;
   transition: background-color var(--dur-fast) var(--ease-fluid);
 
   @media (prefers-reduced-motion: no-preference) {
     animation: rowReveal 260ms var(--ease-fluid) both;
     animation-delay: calc(var(--row-i, 0) * 28ms);
+  }
+}
+
+.trackRowReorderable {
+  grid-template-columns: 22px minmax(0, 1fr) 52px 136px;
+}
+
+.trackRow:has(.dragHandle:focus-visible),
+.queueRow:has(.dragHandle:focus-visible) {
+  outline: 2px solid var(--vox-focus);
+  outline-offset: -2px;
+}
+
+.trackRow[data-dragging='true'],
+.queueRow[data-dragging='true'],
+.trackRow[data-kb-grabbed='true'],
+.queueRow[data-kb-grabbed='true'] {
+  position: relative;
+  z-index: 20;
+  background-color: var(--bg-card);
+  border-color: var(--hairline-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  scale: 1.01;
+}
+
+.trackRow[data-dragging='true'],
+.queueRow[data-dragging='true'] {
+  pointer-events: none;
+  opacity: 0.96;
+}
+
+.dragHandle {
+  width: 22px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  opacity: 0.36;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.dragHandle:active:not(:disabled) {
+  transform: none;
+  cursor: grabbing;
+}
+
+.trackRow:hover .dragHandle,
+.queueRow:hover .dragHandle,
+.dragHandle:is(:hover, :focus-visible) {
+  opacity: 1;
+  color: var(--ink);
+  background-color: var(--bg-subtle);
+}
+
+.dragHandle:focus-visible {
+  outline: none;
+}
+
+.dragHandle[aria-pressed='true'] {
+  opacity: 1;
+  color: var(--btn-play-ink);
+  background-color: var(--accent);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .dragHandle {
+    opacity: 0.72;
+    width: 28px;
+    height: 36px;
   }
 }
 
@@ -1458,10 +1588,15 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  cursor: pointer;
   box-shadow: var(--card-shadow);
   transition:
     border-color var(--dur-fast) var(--ease-fluid),
     transform var(--dur-fast) var(--ease-fluid);
+}
+
+.playlistCard:has(.playlistCardOpen:active) {
+  transform: scale(0.985);
 }
 
 .playlistCard:nth-child(n + 7) {
@@ -1484,10 +1619,16 @@
 }
 
 .playlistCardOpen {
+  position: static;
   width: 100%;
   text-align: left;
   padding: 0;
   color: inherit;
+}
+
+/* Keep ::after anchored to .playlistCard on press (avoid creating a transform containing block) */
+.playlistCardOpen:active:not(:disabled) {
+  transform: none;
 }
 
 .playlistCardOpen:focus-visible {
@@ -1773,20 +1914,23 @@
 }
 
 .queueList {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding-bottom: 6px;
 }
 
 .queueRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
   background-color: var(--bg-card);
   border: 1px solid var(--hairline);
+  scroll-margin: 12px;
 }
 
 .queueRowMain {
@@ -2010,6 +2154,15 @@
   }
   .tableHead {
     grid-template-columns: 32px minmax(0, 1fr) 52px 112px;
+  }
+  .tableHeadReorderable {
+    grid-template-columns: 22px 32px minmax(0, 1fr) 52px 112px;
+  }
+  .trackRow {
+    grid-template-columns: minmax(0, 1fr) 52px 112px;
+  }
+  .trackRowReorderable {
+    grid-template-columns: 22px minmax(0, 1fr) 52px 112px;
   }
   .rowMainBtn {
     grid-template-columns: 32px minmax(0, 1fr);
@@ -3323,6 +3476,10 @@
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 8px;
     padding: 4px 6px;
+  }
+
+  .trackRowReorderable {
+    grid-template-columns: 28px minmax(0, 1fr) auto auto;
   }
 
   .rowMainBtn {

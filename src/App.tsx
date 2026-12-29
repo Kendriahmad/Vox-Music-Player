@@ -762,6 +762,14 @@ export const App: React.FC = () => {
           onRemoveTrackFromPlaylist={(playlistId, trackId) =>
             sharedPlaylistStore.removeTrackFromPlaylist(playlistId, trackId)
           }
+          onReorderCollectionTracks={(collectionId, draggedTrackId, targetTrackId, insertAfter) =>
+            sharedPlaylistStore.reorderTracksInCollection(
+              collectionId,
+              draggedTrackId,
+              targetTrackId,
+              insertAfter
+            )
+          }
           onDeletePlaylist={(playlistId) => sharedPlaylistStore.deletePlaylist(playlistId)}
           onGetPlaylistTracks={(playlistId) =>
             sharedPlaylistStore.getTracksForPlaylist(playlistId)
